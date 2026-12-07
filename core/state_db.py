@@ -1,0 +1,508 @@
+#!/usr/bin/env python3
+"""Offline SQLite state & format-attribution store for social-ops-agent."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RUNTIME_DIR = REPO_ROOT / "runtime"
+DEFAULT_DB_PATH = RUNTIME_DIR / "state.db"
+
+
+def _connect(db_path: Path | None = None) -> sqlite3.Connection:
+    path = Path(db_path) if db_path else DEFAULT_DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    _init_schema(conn)
+    return conn
+
+
+def _init_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS content_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            platform TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            title TEXT,
+            format_id TEXT,
+            status TEXT,
+            published_at TEXT,
+            views INTEGER DEFAULT 0,
+            likes INTEGER DEFAULT 0,
+            comments INTEGER DEFAULT 0,
+            saves INTEGER DEFAULT 0,
+            shares INTEGER DEFAULT 0,
+            extra_json TEXT,
+            updated_at TEXT,
+            UNIQUE(platform, external_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS account_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            platform TEXT NOT NULL,
+            captured_at TEXT NOT NULL,
+            followers INTEGER,
+            following INTEGER,
+            impressions_7d INTEGER,
+            views_7d INTEGER,
+            health_status TEXT,
+            note TEXT,
+            UNIQUE(platform, captured_at)
+        );
+
+        CREATE TABLE IF NOT EXISTS reply_dedupe (
+            platform TEXT NOT NULL,
+            target_url TEXT NOT NULL,
+            added_at TEXT,
+            PRIMARY KEY(platform, target_url)
+        );
+        """
+    )
+    conn.commit()
+
+
+def _as_int(val: Any, default: int = 0) -> int:
+    if val is None or val == "":
+        return default
+    try:
+        return int(float(val))
+    except (ValueError, TypeError):
+        return default
+
+
+def _upsert_content_item(
+    conn: sqlite3.Connection,
+    *,
+    platform: str,
+    external_id: str,
+    title: str | None = None,
+    format_id: str | None = None,
+    status: str | None = None,
+    published_at: str | None = None,
+    views: int = 0,
+    likes: int = 0,
+    comments: int = 0,
+    saves: int = 0,
+    shares: int = 0,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    existing = conn.execute(
+        "SELECT * FROM content_items WHERE platform = ? AND external_id = ?",
+        (platform, external_id),
+    ).fetchone()
+    extra_str = json.dumps(extra or {}, ensure_ascii=False)
+    if existing:
+        conn.execute(
+            """
+            UPDATE content_items
+            SET title = COALESCE(NULLIF(?, ''), title),
+                format_id = COALESCE(NULLIF(?, ''), format_id),
+                status = COALESCE(NULLIF(?, ''), status),
+                published_at = COALESCE(NULLIF(?, ''), published_at),
+                views = MAX(views, ?),
+                likes = MAX(likes, ?),
+                comments = MAX(comments, ?),
+                saves = MAX(saves, ?),
+                shares = MAX(shares, ?),
+                extra_json = ?,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                title or "",
+                format_id or "",
+                status or "",
+                published_at or "",
+                views,
+                likes,
+                comments,
+                saves,
+                shares,
+                extra_str,
+                now,
+                existing["id"],
+            ),
+        )
+    else:
+        conn.execute(
+            """
+            INSERT INTO content_items (
+                platform, external_id, title, format_id, status, published_at,
+                views, likes, comments, saves, shares, extra_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                platform,
+                external_id,
+                title or "",
+                format_id or "",
+                status or "",
+                published_at or "",
+                views,
+                likes,
+                comments,
+                saves,
+                shares,
+                extra_str,
+                now,
+            ),
+        )
+
+
+def _upsert_snapshot(
+    conn: sqlite3.Connection,
+    *,
+    platform: str,
+    captured_at: str,
+    followers: int | None = None,
+    following: int | None = None,
+    impressions_7d: int | None = None,
+    views_7d: int | None = None,
+    health_status: str | None = None,
+    note: str | None = None,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO account_snapshots (
+            platform, captured_at, followers, following,
+            impressions_7d, views_7d, health_status, note
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(platform, captured_at) DO UPDATE SET
+            followers = COALESCE(excluded.followers, account_snapshots.followers),
+            following = COALESCE(excluded.following, account_snapshots.following),
+            impressions_7d = COALESCE(excluded.impressions_7d, account_snapshots.impressions_7d),
+            views_7d = COALESCE(excluded.views_7d, account_snapshots.views_7d),
+            health_status = COALESCE(excluded.health_status, account_snapshots.health_status),
+            note = COALESCE(excluded.note, account_snapshots.note)
+        """,
+        (
+            platform,
+            captured_at,
+            followers,
+            following,
+            impressions_7d,
+            views_7d,
+            health_status or "",
+            note or "",
+        ),
+    )
+
+
+def _ingest_x(conn: sqlite3.Connection, counts: dict[str, int]) -> None:
+    hist_path = RUNTIME_DIR / "x" / "x_analytics_history.json"
+    seen_posts: set[str] = set()
+    if hist_path.exists():
+        data = json.loads(hist_path.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            for entry in data:
+                if not isinstance(entry, dict):
+                    continue
+                dt = str(entry.get("date") or "")
+                if dt:
+                    _upsert_snapshot(
+                        conn,
+                        platform="x",
+                        captured_at=dt,
+                        followers=_as_int(entry.get("followers")) if entry.get("followers") is not None else None,
+                        following=_as_int(entry.get("following")) if entry.get("following") is not None else None,
+                        health_status=str(entry.get("verified_status") or ""),
+                        note=str(entry.get("note") or ""),
+                    )
+                    counts["snapshots"] += 1
+
+                for post in entry.get("recent_posts") or []:
+                    if not isinstance(post, dict) or not post.get("url"):
+                        continue
+                    url = str(post["url"])
+                    seen_posts.add(url)
+                    _upsert_content_item(
+                        conn,
+                        platform="x",
+                        external_id=url,
+                        title=str(post.get("text") or post.get("title") or ("pinned_post" if post.get("pinned") else "main_post")),
+                        format_id="pinned" if post.get("pinned") else "main_post",
+                        status="published",
+                        published_at=str(post.get("time") or dt),
+                        views=_as_int(post.get("views")),
+                        likes=_as_int(post.get("likes")),
+                        comments=_as_int(post.get("replies") or post.get("comments")),
+                    )
+
+                reply_views = entry.get("recent_reply_views") or {}
+                if isinstance(reply_views, dict):
+                    for rkey, rviews in reply_views.items():
+                        ext_id = f"reply:{rkey}"
+                        seen_posts.add(ext_id)
+                        _upsert_content_item(
+                            conn,
+                            platform="x",
+                            external_id=ext_id,
+                            title=str(rkey),
+                            format_id="reply",
+                            status="published",
+                            published_at=dt,
+                            views=_as_int(rviews),
+                        )
+    counts["x_posts"] = len(seen_posts)
+
+    replied_path = RUNTIME_DIR / "x" / "replied_log.json"
+    if replied_path.exists():
+        urls = json.loads(replied_path.read_text(encoding="utf-8"))
+        if isinstance(urls, list):
+            now = datetime.now().astimezone().isoformat(timespec="seconds")
+            for u in urls:
+                if not isinstance(u, str) or not u.strip():
+                    continue
+                conn.execute(
+                    "INSERT OR IGNORE INTO reply_dedupe (platform, target_url, added_at) VALUES (?, ?, ?)",
+                    ("x", u.strip(), now),
+                )
+            counts["x_replies_dedupe"] = len(urls)
+
+
+def _ingest_xiaohongshu(conn: sqlite3.Connection, counts: dict[str, int]) -> None:
+    hist_path = RUNTIME_DIR / "xiaohongshu" / "analytics_history.json"
+    if not hist_path.exists():
+        return
+    data = json.loads(hist_path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        return
+
+    seen_notes: set[str] = set()
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        dt = str(entry.get("date") or "")
+        if dt:
+            _upsert_snapshot(
+                conn,
+                platform="xiaohongshu",
+                captured_at=dt,
+                followers=_as_int(entry.get("followers")) if entry.get("followers") is not None else None,
+                following=_as_int(entry.get("following")) if entry.get("following") is not None else None,
+                impressions_7d=_as_int(entry.get("impressions_7d")) if entry.get("impressions_7d") is not None else None,
+                views_7d=_as_int(entry.get("views_7d")) if entry.get("views_7d") is not None else None,
+                health_status="active",
+                note=str(entry.get("note") or ""),
+            )
+            counts["snapshots"] += 1
+
+        for note in entry.get("notes") or []:
+            if not isinstance(note, dict) or not note.get("title"):
+                continue
+            title = str(note["title"]).strip()
+            pub_at = str(note.get("published_at") or "")
+            ext_id = f"{pub_at}|{title}" if pub_at else title
+            seen_notes.add(ext_id)
+            _upsert_content_item(
+                conn,
+                platform="xiaohongshu",
+                external_id=ext_id,
+                title=title,
+                format_id=str(note.get("format_id") or "legacy_unknown"),
+                status=str(note.get("status") or ""),
+                published_at=pub_at,
+                views=_as_int(note.get("views")),
+                likes=_as_int(note.get("likes")),
+                comments=_as_int(note.get("comments")),
+                saves=_as_int(note.get("saves")),
+                shares=_as_int(note.get("shares")),
+                extra={"format_name": note.get("format_name", "")},
+            )
+    counts["xhs_notes"] = len(seen_notes)
+
+
+def _ingest_douyin(conn: sqlite3.Connection, counts: dict[str, int]) -> None:
+    log_path = RUNTIME_DIR / "douyin" / "ops_state" / "analytics_log.jsonl"
+    if not log_path.exists():
+        return
+
+    seen_eps: set[str] = set()
+    for raw_line in log_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict):
+            continue
+
+        ep = str(row.get("episode") or "").strip()
+        ts = str(row.get("checked_at") or row.get("timestamp") or row.get("date") or "").strip()
+        if ts:
+            snap_key = f"{ts}#{ep}" if ep else ts
+            _upsert_snapshot(
+                conn,
+                platform="douyin",
+                captured_at=snap_key,
+                followers=_as_int(row.get("followers")) if row.get("followers") is not None else None,
+                health_status=str(row.get("status") or "logged"),
+                note=str(row.get("note") or ""),
+            )
+            counts["snapshots"] += 1
+
+        if ep:
+            seen_eps.add(ep)
+            views = _as_int(row.get("plays") if row.get("plays") is not None else row.get("views"))
+            likes = _as_int(row.get("digg") if row.get("digg") is not None else row.get("likes"))
+            comments = _as_int(row.get("comment") if row.get("comment") is not None else row.get("comments"))
+            saves = _as_int(row.get("collect") if row.get("collect") is not None else row.get("collects"))
+            shares = _as_int(row.get("share") if row.get("share") is not None else row.get("shares"))
+            fmt = str(row.get("strategy_version") or "v3_short_video")
+            _upsert_content_item(
+                conn,
+                platform="douyin",
+                external_id=ep,
+                title=str(row.get("title") or ep),
+                format_id=fmt,
+                status=str(row.get("status") or "published"),
+                published_at=ts,
+                views=views,
+                likes=likes,
+                comments=comments,
+                saves=saves,
+                shares=shares,
+                extra={
+                    "completion_rate": row.get("completion_rate"),
+                    "bounce_2s": row.get("bounce_2s"),
+                    "video_id": row.get("video_id"),
+                },
+            )
+    counts["douyin_episodes"] = len(seen_eps)
+
+
+def ingest_all(db_path: Path | None = None) -> dict[str, int]:
+    """Ingest X, Xiaohongshu, and Douyin runtime logs into SQLite."""
+    counts = {
+        "x_posts": 0,
+        "x_replies_dedupe": 0,
+        "xhs_notes": 0,
+        "douyin_episodes": 0,
+        "snapshots": 0,
+    }
+    conn = _connect(db_path)
+    try:
+        _ingest_x(conn, counts)
+        _ingest_xiaohongshu(conn, counts)
+        _ingest_douyin(conn, counts)
+        conn.commit()
+    finally:
+        conn.close()
+    return counts
+
+
+def _parse_dt_loose(text: str) -> datetime | None:
+    if not text:
+        return None
+    clean = text.strip().replace("Z", "+00:00")
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(clean, fmt)
+        except ValueError:
+            pass
+    try:
+        return datetime.fromisoformat(clean)
+    except ValueError:
+        return None
+
+
+def get_attribution(platform: str | None = None, db_path: Path | None = None) -> dict[str, Any]:
+    """Return per-(platform, format_id) performance aggregates and XHS cooldown state."""
+    path = Path(db_path) if db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        ingest_all(path)
+
+    conn = _connect(path)
+    try:
+        where = "WHERE platform = ?" if platform else ""
+        params = (platform,) if platform else ()
+        rows = conn.execute(
+            f"""
+            SELECT
+                platform,
+                COALESCE(NULLIF(format_id, ''), 'unknown') AS format_id,
+                COUNT(*) AS item_count,
+                ROUND(AVG(views), 1) AS avg_views,
+                MAX(views) AS max_views,
+                ROUND(AVG(likes), 1) AS avg_likes,
+                ROUND(AVG(comments), 1) AS avg_comments,
+                ROUND(AVG(saves), 1) AS avg_saves
+            FROM content_items
+            {where}
+            GROUP BY platform, COALESCE(NULLIF(format_id, ''), 'unknown')
+            ORDER BY platform ASC, avg_views DESC, max_views DESC
+            """,
+            params,
+        ).fetchall()
+
+        formats = [dict(r) for r in rows]
+
+        active_cooldowns: dict[str, Any] = {}
+        if platform in (None, "xiaohongshu"):
+            xhs_rows = conn.execute(
+                """
+                SELECT title, format_id, published_at
+                FROM content_items
+                WHERE platform = 'xiaohongshu'
+                ORDER BY published_at DESC, id DESC
+                """
+            ).fetchall()
+            last_2 = [r["format_id"] for r in xhs_rows[:2] if r["format_id"]]
+            last_4 = [r["format_id"] for r in xhs_rows[:4] if r["format_id"]]
+            infographic_blocked = any(fid in ("infographic", "light_infographic") for fid in last_4)
+
+            ba_used_7d = False
+            ref_dt = _parse_dt_loose(xhs_rows[0]["published_at"]) if xhs_rows else None
+            if ref_dt is None:
+                ref_dt = datetime.now()
+            ref_naive = ref_dt.replace(tzinfo=None)
+            for r in xhs_rows:
+                title = r["title"] or ""
+                if re.search(r"把.+?(发给|丢给)ai", title, re.IGNORECASE):
+                    dt = _parse_dt_loose(r["published_at"] or "")
+                    if dt is not None and (ref_naive - dt.replace(tzinfo=None)) <= timedelta(days=7):
+                        ba_used_7d = True
+                        break
+
+            active_cooldowns["xiaohongshu"] = {
+                "last_2_formats": last_2,
+                "light_infographic_blocked": infographic_blocked,
+                "ba_pattern_used_last_7d": ba_used_7d,
+            }
+
+        return {
+            "db_path": str(path),
+            "formats": formats,
+            "active_cooldowns": active_cooldowns,
+        }
+    finally:
+        conn.close()
+
+
+def is_reply_duplicate(platform: str, target_url: str, db_path: Path | None = None) -> bool:
+    """Check if a target post URL has already been replied to."""
+    if not target_url:
+        return False
+    path = Path(db_path) if db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return False
+    conn = _connect(path)
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM reply_dedupe WHERE platform = ? AND target_url = ?",
+            (platform, target_url.strip()),
+        ).fetchone()
+        return row is not None
+    finally:
+        conn.close()

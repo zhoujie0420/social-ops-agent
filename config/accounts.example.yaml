@@ -29,3 +29,18 @@ platforms:
     cron: "CRON_TZ=Asia/Shanghai 0 9 * * *"
     runtime_dir: "runtime/douyin"
     cli_path: "~/.local/bin/douyin-open-cli"
+
+# Notification channels (modeled after sansan0/TrendRadar; env vars override these values).
+notification:
+  enabled: false
+  channels:
+    feishu:
+      webhook_url: "" # or env FEISHU_WEBHOOK_URL (semicolon-separated for multi-account)
+    wework:
+      webhook_url: "" # or env WEWORK_WEBHOOK_URL
+      msg_type: "markdown" # markdown | text
+    telegram:
+      bot_token: "" # or env TELEGRAM_BOT_TOKEN
+      chat_id: "" # or env TELEGRAM_CHAT_ID
+    dingtalk:
+      webhook_url: "" # or env DINGTALK_WEBHOOK_URL

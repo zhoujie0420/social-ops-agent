@@ -1,0 +1,56 @@
+{
+  "platform": "xiaohongshu",
+  "write_mode": "browser_publish",
+  "max_daily_posts": 1,
+  "max_daily_replies": 10,
+  "min_reply_gap_seconds": 30,
+  "format_cooldown_window": 2,
+  "max_title_chars": 20,
+  "max_exclamations": 1,
+  "infographic_cap_window": 4,
+  "title_pattern_cooldown_days": 7,
+  "circuit_breaker_triggers": [
+    "slider",
+    "captcha",
+    "验证码",
+    "安全验证",
+    "login"
+  ],
+  "banned_phrases": [
+    "综上所述",
+    "值得注意的是",
+    "不仅如此",
+    "本质上来说",
+    "核心逻辑",
+    "赋能",
+    "抓手",
+    "保姆级",
+    "万能指令",
+    "万能公式",
+    "谁懂啊",
+    "差点气笑",
+    "电子闺蜜",
+    "效率拉满",
+    "欢迎评论区聊聊"
+  ],
+  "banned_jargon": [
+    "Skill",
+    "Agent",
+    "Workflow",
+    "MCP",
+    "Prompt工程",
+    "大模型底层逻辑",
+    "工作流编排",
+    "RAG"
+  ],
+  "banned_compliance_terms": [
+    "BTC",
+    "ETH",
+    "币圈",
+    "合约",
+    "杠杆做空",
+    "荐股",
+    "加密货币"
+  ],
+  "banned_reply_accounts": []
+}

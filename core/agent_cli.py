@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified CLI for inspecting multi-platform runtime state, dependencies, and repo hygiene."""
+"""Unified CLI for inspecting runtime state, attribution, guardrails, notifications, and repo hygiene."""
 
 from __future__ import annotations
 
@@ -12,6 +12,11 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from core import guardrails, notifier, state_db  # noqa: E402
+
 RUNTIME_DIR = REPO_ROOT / "runtime"
 CONFIG_LOCAL = REPO_ROOT / "config" / "accounts.local.yaml"
 
@@ -65,7 +70,6 @@ def load_last_jsonl_item(path: Path) -> dict | None:
 def cmd_status(_args: argparse.Namespace) -> int:
     print("=== social-ops-agent · Multi-Platform Runtime Status ===\n")
 
-    # 1. X
     x_hist = load_last_json_item(RUNTIME_DIR / "x" / "x_analytics_history.json")
     x_drafts = RUNTIME_DIR / "x" / "daily_drafts.md"
     print("[X / Twitter]")
@@ -81,7 +85,6 @@ def cmd_status(_args: argparse.Namespace) -> int:
         print("  No runtime/x/x_analytics_history.json found.")
     print(f"  Drafts file  : {'present' if x_drafts.exists() else 'missing'} ({x_drafts})\n")
 
-    # 2. Xiaohongshu
     xhs_hist = load_last_json_item(RUNTIME_DIR / "xiaohongshu" / "analytics_history.json")
     print("[Xiaohongshu]")
     if xhs_hist:
@@ -99,7 +102,6 @@ def cmd_status(_args: argparse.Namespace) -> int:
         print("  No runtime/xiaohongshu/analytics_history.json found.")
     print()
 
-    # 3. Douyin
     dy_log = load_last_jsonl_item(RUNTIME_DIR / "douyin" / "ops_state" / "analytics_log.jsonl")
     dy_hot = load_last_json_item(RUNTIME_DIR / "douyin" / "ops_state" / "today_hot_topics.json")
     drafts_dir = RUNTIME_DIR / "douyin" / "drafts"
@@ -147,6 +149,22 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
 
     checks.append(("Local accounts config (gitignored)", CONFIG_LOCAL.exists(), str(CONFIG_LOCAL)))
 
+    for plat in ("x", "xiaohongshu", "douyin"):
+        pol_path = REPO_ROOT / "platforms" / plat / "policy.json"
+        pol_ok = False
+        if pol_path.exists():
+            try:
+                json.loads(pol_path.read_text(encoding="utf-8"))
+                pol_ok = True
+            except Exception:
+                pol_ok = False
+        checks.append((f"Policy [{plat}]", pol_ok, str(pol_path)))
+
+    skill_path = REPO_ROOT / "skills" / "social-ops" / "SKILL.md"
+    checks.append(("Agent SKILL.md", skill_path.exists(), str(skill_path)))
+
+    checks.append(("SQLite state_db", state_db.DEFAULT_DB_PATH.exists(), str(state_db.DEFAULT_DB_PATH)))
+
     sidecar_dir = Path.home() / ".gemini" / "config" / "sidecars"
     for name in ("daily-x-operations", "daily-xiaohongshu-ai-ops", "douyin-ai-daily-ops"):
         p = sidecar_dir / name / "sidecar.json"
@@ -185,7 +203,6 @@ def iter_tracked_files() -> list[Path]:
         )
         if res.returncode == 0:
             items = [x for x in res.stdout.decode("utf-8", errors="ignore").split("\0") if x]
-            # Also include untracked non-ignored files so pre-commit checks catch new files.
             res2 = subprocess.run(
                 ["git", "-C", str(REPO_ROOT), "ls-files", "--others", "--exclude-standard", "-z"],
                 capture_output=True,
@@ -234,28 +251,135 @@ def cmd_check_secrets(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ingest(args: argparse.Namespace) -> int:
+    counts = state_db.ingest_all()
+    if args.json:
+        print(json.dumps({"db_path": str(state_db.DEFAULT_DB_PATH), "ingested": counts}, ensure_ascii=False, indent=2))
+    else:
+        print(f"Ingested into {state_db.DEFAULT_DB_PATH}:")
+        for k, v in counts.items():
+            print(f"  {k}: {v}")
+    return 0
+
+
+def cmd_attribution(args: argparse.Namespace) -> int:
+    report = state_db.get_attribution(platform=args.platform)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    print(f"=== Attribution Report ({report['db_path']}) ===")
+    for row in report["formats"]:
+        print(
+            f"  [{row['platform']:11s}] {row['format_id']:22s} | "
+            f"n={row['item_count']:2d} | avg_views={row['avg_views']:6.1f} | "
+            f"max_views={row['max_views']:4d} | avg_likes={row['avg_likes']:4.1f} | "
+            f"avg_comments={row['avg_comments']:4.1f} | avg_saves={row['avg_saves']:4.1f}"
+        )
+    if report["active_cooldowns"]:
+        print("\nActive Cooldowns:")
+        print(json.dumps(report["active_cooldowns"], ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_check_compliance(args: argparse.Namespace) -> int:
+    body = args.body
+    episode_data = None
+    if args.file:
+        p = Path(args.file)
+        raw = p.read_text(encoding="utf-8")
+        if p.suffix.lower() == ".json":
+            episode_data = json.loads(raw)
+        elif not body:
+            body = raw
+
+    result = guardrails.check_content(
+        platform=args.platform,
+        title=args.title,
+        body=body,
+        format_id=args.format_id,
+        target_handle=args.target_handle,
+        target_url=args.target_url,
+        is_reply=args.is_reply,
+        episode_data=episode_data,
+    )
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        status = "PASS" if result["passed"] else "FAIL"
+        print(f"[{status}] compliance check for {result['platform']}")
+        for err in result["errors"]:
+            print(f"  ERROR: {err}")
+        for warn in result["warnings"]:
+            print(f"  WARN : {warn}")
+    return 0 if result["passed"] else 1
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    body = args.body
+    if args.file:
+        body = Path(args.file).read_text(encoding="utf-8")
+    res = notifier.send_notification(args.title, body, dry_run=args.dry_run)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(f"Notify (dry_run={res['dry_run']}): channels={res['configured_channels'] or 'none'}")
+        for item in res["results"]:
+            print(f"  {item}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent_cli.py",
-        description="Unified operations & hygiene CLI for social-ops-agent.",
+        description="Unified offline Agent brain & hygiene CLI for social-ops-agent.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="Show latest local metrics and draft state across all 3 platforms.")
-    sub.add_parser("doctor", help="Verify local runtime, venv, Remotion node_modules, CLIs, and sidecars.")
+    sub.add_parser("doctor", help="Verify local runtime, venv, Remotion node_modules, policies, SKILL.md, and sidecars.")
     sub.add_parser("check-secrets", help="Scan tracked/non-ignored files for personal IDs, local paths, or tokens.")
+
+    p_ingest = sub.add_parser("ingest", help="Sync runtime JSON/JSONL logs into runtime/state.db.")
+    p_ingest.add_argument("--json", action="store_true")
+
+    p_attr = sub.add_parser("attribution", help="Show format win-rate attribution & cooldowns from state.db.")
+    p_attr.add_argument("--platform", choices=["x", "xiaohongshu", "douyin"], default=None)
+    p_attr.add_argument("--json", action="store_true")
+
+    p_comp = sub.add_parser("check-compliance", help="Run offline guardrail checks on draft copy or episode JSON.")
+    p_comp.add_argument("--platform", required=True, choices=["x", "xiaohongshu", "douyin"])
+    p_comp.add_argument("--title", default="")
+    p_comp.add_argument("--body", default="")
+    p_comp.add_argument("--file", default="")
+    p_comp.add_argument("--format-id", default="")
+    p_comp.add_argument("--target-handle", default="")
+    p_comp.add_argument("--target-url", default="")
+    p_comp.add_argument("--is-reply", action="store_true")
+    p_comp.add_argument("--json", action="store_true")
+
+    p_not = sub.add_parser("notify", help="Push drafts/notifications via Feishu, WeWork, Telegram, or DingTalk.")
+    p_not.add_argument("--title", required=True)
+    p_not.add_argument("--body", default="")
+    p_not.add_argument("--file", default="")
+    p_not.add_argument("--dry-run", action="store_true")
+    p_not.add_argument("--json", action="store_true")
+
     return parser
 
 
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    if args.command == "status":
-        return cmd_status(args)
-    if args.command == "doctor":
-        return cmd_doctor(args)
-    if args.command == "check-secrets":
-        return cmd_check_secrets(args)
-    return 1
+    handlers = {
+        "status": cmd_status,
+        "doctor": cmd_doctor,
+        "check-secrets": cmd_check_secrets,
+        "ingest": cmd_ingest,
+        "attribution": cmd_attribution,
+        "check-compliance": cmd_check_compliance,
+        "notify": cmd_notify,
+    }
+    return handlers[args.command](args)
 
 
 if __name__ == "__main__":

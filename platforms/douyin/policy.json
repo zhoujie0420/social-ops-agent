@@ -1,0 +1,44 @@
+{
+  "platform": "douyin",
+  "write_mode": "cli_publish",
+  "max_daily_posts": 1,
+  "max_daily_replies": 10,
+  "min_reply_gap_seconds": 30,
+  "format_cooldown_window": 1,
+  "target_duration_min_sec": 30,
+  "target_duration_max_sec": 48,
+  "circuit_breaker_triggers": [
+    "err_no=28001056",
+    "captcha",
+    "auth expired"
+  ],
+  "banned_phrases": [
+    "小红书",
+    "微信",
+    "店铺",
+    "¥9.9",
+    "¥199",
+    "¥999",
+    "引流",
+    "变现",
+    "挂车",
+    "卖课",
+    "卖源码",
+    "AI副业",
+    "评论区扣1",
+    "扣1",
+    "私信领",
+    "领资料",
+    "领源码",
+    "领模板",
+    "你觉得呢",
+    "评论区聊聊"
+  ],
+  "required_hashtags": [
+    "#AI",
+    "#AIGC",
+    "#AI新星计划",
+    "#抖音前沿科技首发计划"
+  ],
+  "banned_reply_accounts": []
+}

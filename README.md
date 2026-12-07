@@ -42,14 +42,19 @@ social-ops-agent/
 │   ├── accounts.example.yaml          # Public template (copy -> accounts.local.yaml)
 │   └── accounts.local.yaml            # Gitignored private account IDs & handles
 ├── core/
-│   ├── agent_cli.py                   # Unified CLI: status | doctor | check-secrets
+│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | check-compliance | notify | check-secrets
+│   ├── state_db.py                    # Offline SQLite attribution & cooldown memory (runtime/state.db)
+│   ├── guardrails.py                  # Compliance, jargon ban & deduplication validator
+│   ├── notifier.py                    # Feishu / WeWork / Telegram / DingTalk push (TrendRadar-style)
 │   ├── schemas/                       # JSON Schema contracts (analytics, drafts, policy)
 │   └── README.md                      # Unified 7-stage Agent lifecycle spec
 ├── platforms/
-│   ├── x/                             # Read-only radar playbook, 1200x675 card template, sidecar example
-│   ├── xiaohongshu/                   # Lifestyle 5-format playbook, 900x1200 card template, sidecar example
-│   └── douyin/                        # v3.0 strategy, benchmarks, portable Python scripts, Remotion engine
-└── runtime/                           # 100% gitignored live analytics, drafts, TTS venv, rendered assets
+│   ├── x/                             # Read-only radar playbook, policy.json, 1200x675 card template, sidecar example
+│   ├── xiaohongshu/                   # Lifestyle 5-format playbook, policy.json, 900x1200 card template, sidecar example
+│   └── douyin/                        # v3.0 strategy, policy.json, portable Python scripts, Remotion engine
+├── skills/
+│   └── social-ops/SKILL.md            # Standard Agent Skill (local browser + official CLI first)
+└── runtime/                           # 100% gitignored live analytics, state.db, drafts, TTS venv, rendered assets
 ```
 
 ---
@@ -73,6 +78,8 @@ npx tsc --noEmit
 
 ### 3. Verify Environment & Privacy Hygiene
 ```bash
+python3 core/agent_cli.py ingest
+python3 core/agent_cli.py attribution
 python3 core/agent_cli.py doctor
 python3 core/agent_cli.py status
 python3 core/agent_cli.py check-secrets
@@ -91,8 +98,8 @@ python3 core/agent_cli.py check-secrets
 ## Agent Roadmap
 
 - [x] **Phase 1**: Unified monorepo, sanitized playbooks, portable Douyin scripts, shared schemas, `agent_cli.py`, and CI checks.
-- [ ] **Phase 2**: Migrate sidecar prompts into structured Python/TypeScript tool runners invoked by `core/agent_cli.py run --platform <x|xiaohongshu|douyin>`.
-- [ ] **Phase 3**: Shared cross-platform topic memory & automated feedback loop (ranking topics across Douyin hot boards, XHS engagement rates, and X peer discussions).
+- [x] **Phase 2 (Offline Brain)**: Added `state_db.py`, `guardrails.py`, `notifier.py`, `platforms/*/policy.json`, and `skills/social-ops/SKILL.md` — keeping execution strictly on safe local browser profiles + official CLIs rather than risky headless posting MCPs.
+- [ ] **Phase 3**: Shared cross-platform topic router (`core/router.py`), lightweight local draft approval UI, and optional thin MCP wrapper for remote/non-CLI clients.
 
 ## License
 
