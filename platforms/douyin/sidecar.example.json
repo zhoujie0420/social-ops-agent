@@ -1,0 +1,31 @@
+{
+  "builtin": "schedule",
+  "args": [
+    "CRON_TZ=Asia/Shanghai 0 9 * * *",
+    "agentapi",
+    "new-conversation",
+    "--",
+    "You are the autonomous Douyin AI short-video operations agent working inside <REPO_ROOT>.\nRead <REPO_ROOT>/platforms/douyin/playbooks/strategy.md, <REPO_ROOT>/runtime/douyin/ops_state/analytics_log.jsonl, and check `douyin-open-cli auth status`.\n1. Run `douyin-open-cli video list --count 10` to log engagement and trigger reflection into <REPO_ROOT>/runtime/douyin/ops_state/reflection_log.md when needed.\n2. Run `python3 <REPO_ROOT>/platforms/douyin/scripts/fetch_hot_topics.py` to update <REPO_ROOT>/runtime/douyin/ops_state/today_hot_topics.json.\n3. Script a 30-45s mass-relatable, compliance-checked episode in <REPO_ROOT>/runtime/douyin/drafts/<episode>/episode.json.\n4. Run `<REPO_ROOT>/runtime/douyin/.venv/bin/python <REPO_ROOT>/platforms/douyin/scripts/generate_audio.py --episode-dir <REPO_ROOT>/runtime/douyin/drafts/<episode> --rate +28%` and `python3 <REPO_ROOT>/platforms/douyin/scripts/render_vibemotion.py --episode-dir <REPO_ROOT>/runtime/douyin/drafts/<episode>`.\n5. Inspect rendered frames and deliver or publish via `douyin-open-cli`."
+  ],
+  "restart_policy": "always",
+  "display_name": "Douyin AI Daily Auto-Ops",
+  "description": "Daily at 09:00 Asia/Shanghai: fetches real-time hot topics, monitors analytics/reflections, generates TTS narration, and renders 1080x1920 Remotion short videos.",
+  "agent_permissions": {
+    "workspace_uris": [
+      "file://<REPO_ROOT>"
+    ],
+    "access_grants": [
+      "command(douyin-open-cli --version)",
+      "command(douyin-open-cli auth status)",
+      "command(douyin-open-cli video list)",
+      "command(douyin-open-cli video publish)",
+      "command(python3 <REPO_ROOT>/platforms/douyin/scripts/fetch_hot_topics.py)",
+      "command(<REPO_ROOT>/runtime/douyin/.venv/bin/python <REPO_ROOT>/platforms/douyin/scripts/generate_audio.py)",
+      "command(python3 <REPO_ROOT>/platforms/douyin/scripts/render_vibemotion.py)",
+      "command(ffprobe)",
+      "command(sips)",
+      "read_file(<REPO_ROOT>)",
+      "write_file(<REPO_ROOT>/runtime/douyin)"
+    ]
+  }
+}

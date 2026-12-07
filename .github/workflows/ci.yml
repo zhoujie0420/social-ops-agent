@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: platforms/douyin/video-engine/package-lock.json
+
+      - name: Syntax check Python scripts
+        run: python3 -m py_compile core/agent_cli.py platforms/douyin/scripts/*.py
+
+      - name: Validate JSON schemas and sidecar examples
+        run: |
+          node -e '
+          const fs = require("fs");
+          const files = [
+            "core/schemas/analytics.schema.json",
+            "core/schemas/content_draft.schema.json",
+            "core/schemas/platform_policy.schema.json",
+            "platforms/x/sidecar.example.json",
+            "platforms/xiaohongshu/sidecar.example.json",
+            "platforms/douyin/sidecar.example.json",
+            "platforms/douyin/examples/episode.example.json"
+          ];
+          for (const f of files) {
+            JSON.parse(fs.readFileSync(f, "utf8"));
+            console.log("JSON OK:", f);
+          }
+          '
+
+      - name: Run privacy & secret leak check
+        run: python3 core/agent_cli.py check-secrets
+
+      - name: TypeScript check Douyin Remotion engine
+        working-directory: platforms/douyin/video-engine
+        run: |
+          npm ci
+          npx tsc --noEmit

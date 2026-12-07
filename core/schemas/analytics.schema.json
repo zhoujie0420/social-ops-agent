@@ -1,0 +1,34 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PlatformAnalyticsSnapshot",
+  "description": "Normalized cross-platform metrics snapshot produced after each agent observation pass.",
+  "type": "object",
+  "required": ["platform", "handle", "captured_at", "followers"],
+  "properties": {
+    "platform": { "type": "string", "enum": ["x", "xiaohongshu", "douyin"] },
+    "handle": { "type": "string" },
+    "captured_at": { "type": "string", "format": "date-time" },
+    "health_status": { "type": "string", "enum": ["healthy", "deboost_watch", "circuit_breaker", "unknown"] },
+    "followers": { "type": "integer", "minimum": 0 },
+    "following": { "type": "integer", "minimum": 0 },
+    "impressions_7d": { "type": "integer", "minimum": 0 },
+    "views_7d": { "type": "integer", "minimum": 0 },
+    "recent_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id_or_url", "views"],
+        "properties": {
+          "id_or_url": { "type": "string" },
+          "title_or_excerpt": { "type": "string" },
+          "format_id": { "type": "string" },
+          "views": { "type": "integer", "minimum": 0 },
+          "likes": { "type": "integer", "minimum": 0 },
+          "comments": { "type": "integer", "minimum": 0 },
+          "saves": { "type": "integer", "minimum": 0 },
+          "shares": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

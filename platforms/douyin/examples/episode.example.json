@@ -1,0 +1,55 @@
+{
+  "episode": "ep_sample",
+  "account": "sample-creator",
+  "cover": {
+    "tag": "AI AUTOMATION DEMO",
+    "title_line1": "200 Messy Files",
+    "title_line2": "Sorted Locally in 18s",
+    "compare": {
+      "before_label": "Manual Renaming",
+      "before_value": "2 Hours",
+      "after_label": "Local AI Script",
+      "after_value": "18 Sec"
+    },
+    "stat": "100% Local · Zero Cloud Upload",
+    "sub": "Preview changes before applying with instant rollback support",
+    "badge": "AI-Assisted"
+  },
+  "publish": {
+    "title": "Sample local AI file automation walkthrough #AI #AIGC",
+    "disclosure": "AI-assisted content"
+  },
+  "beats": [
+    {
+      "id": "01",
+      "section": "Hook · 01",
+      "accent": "cyan",
+      "hook_tag": "Sample Workflow",
+      "headline": "Downloads Folder Out of Control?",
+      "layout": "hero_terminal",
+      "terminal_title": "social-ops-agent — sample",
+      "terminal_lines": [
+        "$ python3 auto_sort.py --dry-run",
+        "✓ 200 files previewed in 18s (0 cloud uploads)"
+      ],
+      "result_banner": "Runs locally with dry-run safety checks",
+      "narration": "Drowning in unnamed PDFs and screenshots? Here is a safe local workflow.",
+      "subtitle": "Preview automated file organization locally in 18 seconds."
+    },
+    {
+      "id": "02",
+      "section": "CTA · 02",
+      "accent": "amber",
+      "headline": "Local vs Cloud Workflow",
+      "layout": "hero_cta",
+      "cta_badge": "Poll",
+      "cta_title": "Would you run this locally or use a hosted tool?",
+      "cta_points": [
+        "100% offline privacy",
+        "Deterministic JSON manifest"
+      ],
+      "narration": "Would you trust a local script or prefer a cloud service?",
+      "subtitle": "Would you run a local script or prefer a hosted cloud workflow?"
+    }
+  ]
+}

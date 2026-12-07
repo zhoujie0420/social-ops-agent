@@ -1,0 +1,22 @@
+{
+  "episode": "ep_sample",
+  "voice": "zh-CN-YunxiNeural",
+  "rate": "+24%",
+  "total_audio_duration": 8.0,
+  "beats": [
+    {
+      "id": "01",
+      "duration": 4.0,
+      "audio_path": "public/audio/beat_01.mp3",
+      "frame_path": "frames/beat_01.png",
+      "narration": "Drowning in unnamed PDFs and screenshots? Here is a safe local workflow."
+    },
+    {
+      "id": "02",
+      "duration": 4.0,
+      "audio_path": "public/audio/beat_02.mp3",
+      "frame_path": "frames/beat_02.png",
+      "narration": "Would you trust a local script or prefer a cloud service?"
+    }
+  ]
+}

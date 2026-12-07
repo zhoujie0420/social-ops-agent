@@ -1,0 +1,30 @@
+{
+  "episode": "ep_cinematic_sample",
+  "style": "cinematic",
+  "account": "sample-creator",
+  "cover": {
+    "tag": "CINEMATIC SAMPLE",
+    "title_line1": "Visual Storytelling",
+    "title_line2": "Built From JSON",
+    "stat": "1080x1920 · 30fps",
+    "sub": "Ken Burns motion + synchronized subtitles",
+    "badge": "AI-Assisted",
+    "image": "sample_cover.png"
+  },
+  "publish": {
+    "title": "Sample cinematic composition",
+    "disclosure": "AI-assisted content"
+  },
+  "beats": [
+    {
+      "id": "01",
+      "image": "sample_01.png",
+      "zoom": "in",
+      "tag": "SCENE 01",
+      "headline": "Automated Scene Rendering",
+      "highlight": "30fps",
+      "narration": "Each visual beat pairs Ken Burns camera motion with timed narration.",
+      "subtitle": "Each visual beat pairs motion with timed narration."
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "builtin": "schedule",
+  "args": [
+    "CRON_TZ=Asia/Hong_Kong 0 10,22 * * *",
+    "agentapi",
+    "new-conversation",
+    "--",
+    "You are the autonomous Read-Only Blue-V growth radar & draft assistant for X (Twitter) account <YOUR_X_HANDLE>.\nSee <REPO_ROOT>/platforms/x/playbooks/x_growth_playbook.md for full voice, anti-deboost, and zero-write safety rules.\n\n1. Read <REPO_ROOT>/runtime/x/replied_log.json and <EGO_SKILL_PATH>.\n2. Open X read-only via `ego-browser nodejs` (profile '<BROWSER_PROFILE>'). If redirected to `/account/access`, login wall, Cloudflare, or CAPTCHA, trigger the Circuit Breaker and STOP immediately (`finish({ keep: [] })`).\n3. Check https://x.com/notifications/mentions (read-only), then https://x.com/<HANDLE_WITHOUT_AT> and /with_replies; append analytics to <REPO_ROOT>/runtime/x/x_analytics_history.json.\n4. Scout 1-2 mid-tier real-human English Macro/Crypto/AI posts (3K-80K followers, 3-45 replies, age <= 6h; ban mega news bots).\n5. Generate <REPO_ROOT>/runtime/x/x_card.png (10:00 run) from <REPO_ROOT>/platforms/x/templates/x_card.html and write ready-to-copy drafts to <REPO_ROOT>/runtime/x/daily_drafts.md. NEVER perform X write actions via browser."
+  ],
+  "restart_policy": "always",
+  "display_name": "Daily X Operations",
+  "description": "Zero-Risk Read-Only Radar & Draft Mode (10:00 & 22:00 HKT): Tracks analytics/mentions read-only, enforces /account/access circuit breaker, renders data cards, and writes copy-paste drafts to runtime/x/daily_drafts.md.",
+  "agent_permissions": {
+    "access_grants": [
+      "command(ego-browser nodejs)",
+      "read_file(<EGO_SKILL_PATH>)",
+      "read_file(<REPO_ROOT>)",
+      "write_file(<REPO_ROOT>/runtime/x)"
+    ]
+  }
+}

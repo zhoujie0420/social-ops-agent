@@ -1,0 +1,21 @@
+{
+  "builtin": "schedule",
+  "args": [
+    "CRON_TZ=Asia/Hong_Kong 30 19 * * *",
+    "agentapi",
+    "new-conversation",
+    "--",
+    "You are the autonomous Xiaohongshu operator and growth analyst for account <YOUR_ACCOUNT> (ID: <YOUR_ACCOUNT_ID>).\nRead <REPO_ROOT>/runtime/xiaohongshu/analytics_history.json and <REPO_ROOT>/platforms/xiaohongshu/playbooks/style_playbook.md first.\nFollow the 2-post format cooldown, max-1/5 light_infographic cap, everyday lifestyle relatability filter, and hard tech jargon ban.\nUse `ego-browser nodejs` (profile '<BROWSER_PROFILE>') to pull creator analytics, pick an eligible format, render 1-4 PNGs (900x1200@2x) from <REPO_ROOT>/runtime/xiaohongshu/cards.html (seeded from <REPO_ROOT>/platforms/xiaohongshu/templates/cards.html), publish, log to analytics_history.json, and engage naturally."
+  ],
+  "restart_policy": "always",
+  "display_name": "Daily Xiaohongshu AI Operations & Analytics",
+  "description": "Every day at 7:30 PM, analyzes Xiaohongshu metrics, rotates across 5 lifestyle-first visually varied formats, renders cards, publishes, and engages naturally.",
+  "agent_permissions": {
+    "access_grants": [
+      "command(ego-browser nodejs)",
+      "read_file(<EGO_SKILL_PATH>)",
+      "read_file(<REPO_ROOT>)",
+      "write_file(<REPO_ROOT>/runtime/xiaohongshu)"
+    ]
+  }
+}

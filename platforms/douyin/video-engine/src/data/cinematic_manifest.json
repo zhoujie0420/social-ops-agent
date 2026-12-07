@@ -1,0 +1,11 @@
+{
+  "episode": "ep_cinematic_sample",
+  "total_audio_duration": 4.5,
+  "beats": [
+    {
+      "id": "01",
+      "duration": 4.5,
+      "audio_path": "public/audio/beat_01.mp3"
+    }
+  ]
+}

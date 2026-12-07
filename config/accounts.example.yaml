@@ -1,0 +1,31 @@
+# Copy to `config/accounts.local.yaml` (gitignored) and fill in your real account IDs.
+
+browser:
+  profile: "Profile 2"
+  tool: "ego-browser"
+
+platforms:
+  x:
+    enabled: true
+    mode: "readonly_radar_draft"
+    handle: "@your_handle"
+    cron: "CRON_TZ=Asia/Hong_Kong 0 10,22 * * *"
+    runtime_dir: "runtime/x"
+    draft_output: "runtime/x/daily_drafts.md"
+
+  xiaohongshu:
+    enabled: true
+    mode: "autonomous_publish"
+    account_name: "<your_xhs_name>"
+    account_id: "<your_xhs_id>"
+    cron: "CRON_TZ=Asia/Hong_Kong 30 19 * * *"
+    runtime_dir: "runtime/xiaohongshu"
+
+  douyin:
+    enabled: true
+    mode: "autonomous_video_pipeline"
+    account_name: "<your_douyin_name>"
+    account_id: "<your_douyin_id>"
+    cron: "CRON_TZ=Asia/Shanghai 0 9 * * *"
+    runtime_dir: "runtime/douyin"
+    cli_path: "~/.local/bin/douyin-open-cli"

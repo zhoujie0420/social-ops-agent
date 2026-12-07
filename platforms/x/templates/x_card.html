@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1200, initial-scale=1.0" />
+<title>Morning Macro Tape — Dec 7, 2026</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html, body {
+    width: 1200px;
+    height: 675px;
+    overflow: hidden;
+    background: #0B0F17;
+    color: #F3F6FA;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .canvas {
+    width: 1200px;
+    height: 675px;
+    background:
+      radial-gradient(900px 420px at 88% -10%, rgba(56, 189, 248, 0.10), transparent 60%),
+      radial-gradient(700px 360px at 10% 110%, rgba(245, 158, 11, 0.08), transparent 60%),
+      #0B0F17;
+    padding: 46px 54px 40px 54px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .eyebrow {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 2.2px;
+    text-transform: uppercase;
+    color: #38BDF8;
+    margin-bottom: 10px;
+  }
+  .title {
+    font-size: 38px;
+    font-weight: 750;
+    letter-spacing: -0.8px;
+    line-height: 1.15;
+    color: #F8FAFC;
+  }
+  .title span {
+    color: #94A3B8;
+    font-weight: 500;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    font-size: 13px;
+    font-weight: 600;
+    color: #CBD5E1;
+    white-space: nowrap;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #38BDF8;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 22px;
+    margin: 26px 0;
+  }
+  .card {
+    background: rgba(17, 24, 39, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    padding: 26px 30px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 186px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 4px;
+    height: 100%;
+  }
+  .card.amber::before { background: #F59E0B; }
+  .card.cyan::before { background: #38BDF8; }
+  .card.emerald::before { background: #10B981; }
+  .card.rose::before { background: #FB7185; }
+
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .label {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+    text-transform: uppercase;
+    color: #94A3B8;
+  }
+  .tag {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    color: #CBD5E1;
+  }
+  .tag.amber { background: rgba(245, 158, 11, 0.14); color: #FBBF24; }
+  .tag.cyan { background: rgba(56, 189, 248, 0.14); color: #7DD3FC; }
+  .tag.emerald { background: rgba(16, 185, 129, 0.14); color: #34D399; }
+  .tag.rose { background: rgba(251, 113, 133, 0.14); color: #FDA4AF; }
+
+  .value {
+    font-size: 56px;
+    font-weight: 800;
+    letter-spacing: -1.5px;
+    line-height: 1.05;
+    color: #FFFFFF;
+    margin: 10px 0 8px 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .sub {
+    font-size: 15px;
+    font-weight: 500;
+    color: #94A3B8;
+    font-variant-numeric: tabular-nums;
+  }
+  .sub strong {
+    color: #E2E8F0;
+    font-weight: 600;
+  }
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .takeaway {
+    font-size: 16px;
+    font-weight: 500;
+    color: #CBD5E1;
+  }
+  .takeaway strong {
+    color: #F8FAFC;
+    font-weight: 700;
+  }
+  .handle {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: #64748B;
+  }
+</style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="header">
+      <div>
+        <div class="eyebrow">MORNING MACRO DESK &middot; DEC 7, 2026</div>
+        <h1 class="title">FOMC Week <span>vs.</span> Thin Tape</h1>
+      </div>
+      <div class="badge">
+        <span class="dot"></span>
+        <span>Monday Open &middot; Rates &amp; Risk</span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card cyan">
+        <div class="card-top">
+          <span class="label">US 10Y Treasury Yield</span>
+          <span class="tag cyan">2Y 4.79% &middot; 30Y 5.38%+</span>
+        </div>
+        <div class="value">5.0%+</div>
+        <div class="sub"><strong>Wed FOMC +25bp</strong> priced &middot; Last hiked &gt;5% in 2006</div>
+      </div>
+
+      <div class="card amber">
+        <div class="card-top">
+          <span class="label">BTC Leverage Flushed</span>
+          <span class="tag amber">Fear &amp; Greed 15</span>
+        </div>
+        <div class="value">$5.0B+</div>
+        <div class="sub">Bounce off <strong>$40.8K</strong> to ~$46K &middot; Monthly RSI 37</div>
+      </div>
+
+      <div class="card emerald">
+        <div class="card-top">
+          <span class="label">OpenAI Run-Rate Rev</span>
+          <span class="tag emerald">Flat Over 2M</span>
+        </div>
+        <div class="value">~$50B</div>
+        <div class="sub">Stalled growth puts <strong>GPU-collateral debt</strong> on watch</div>
+      </div>
+
+      <div class="card rose">
+        <div class="card-top">
+          <span class="label">US 23/5 Lit Trading</span>
+          <span class="tag rose">Starts Tonight</span>
+        </div>
+        <div class="value">9 PM ET</div>
+        <div class="sub"><strong>&lt;1%</strong> overnight depth &middot; $SPY shorts at 9Y low</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div class="takeaway"><strong>Desk Note:</strong> Fed hiking into 5%+ yields while $SPY shorts sit at 9-year lows and 23/5 thin books go live.</div>
+      <div class="handle">@your_handle</div>
+    </div>
+  </div>
+</body>
+</html>

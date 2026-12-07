@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=900, initial-scale=1.0" />
+  <title>广场茶话会 · Community Chat</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 900px;
+      height: 1200px;
+      background: #F9F6EE;
+      color: #1A1917;
+      font-family: "PingFang SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .card {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 900px;
+      height: 1200px;
+      background-color: #F9F6EE;
+      background-image:
+        radial-gradient(rgba(26, 25, 23, 0.028) 1px, transparent 1px),
+        radial-gradient(rgba(26, 25, 23, 0.018) 1px, transparent 1px);
+      background-size: 26px 26px, 41px 41px;
+      background-position: 0 0, 13px 17px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+
+    .card.active {
+      display: flex;
+    }
+
+    /* Card 1: Minimal Bold Black-on-Cream Cover */
+    .cover-wrap {
+      padding: 86px 88px 78px 88px;
+    }
+
+    .cover-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 22px;
+      letter-spacing: 0.08em;
+      color: #8C8478;
+      font-weight: 500;
+    }
+
+    .cover-pill {
+      display: inline-block;
+      padding: 8px 18px;
+      border: 1.5px solid #D8D0C1;
+      border-radius: 999px;
+      font-size: 20px;
+      color: #6B645A;
+      letter-spacing: 0.06em;
+    }
+
+    .cover-center {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding-bottom: 48px;
+    }
+
+    .cover-title {
+      font-size: 84px;
+      line-height: 1.28;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #161513;
+    }
+
+    .marker {
+      position: relative;
+      display: inline-block;
+      z-index: 1;
+    }
+
+    .marker::after {
+      content: "";
+      position: absolute;
+      left: -4px;
+      right: -4px;
+      bottom: 8px;
+      height: 22px;
+      background: #F4DC7A;
+      z-index: -1;
+      border-radius: 4px;
+      transform: rotate(-0.6deg);
+    }
+
+    .cover-sub {
+      margin-top: 42px;
+      font-size: 32px;
+      line-height: 1.6;
+      color: #6A6359;
+      font-weight: 400;
+    }
+
+    .cover-bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 28px;
+      border-top: 1px dashed #DDD5C7;
+      font-size: 22px;
+      color: #8C8478;
+    }
+
+    /* Card 2: Textured Paper Memo */
+    .memo-wrap {
+      padding: 78px 84px 72px 84px;
+    }
+
+    .memo-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 24px;
+      border-bottom: 1.5px solid #E3DCCE;
+    }
+
+    .memo-title {
+      font-size: 38px;
+      font-weight: 700;
+      color: #1A1917;
+      letter-spacing: -0.01em;
+    }
+
+    .memo-tag {
+      font-size: 21px;
+      color: #8C8478;
+    }
+
+    .memo-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 44px;
+      padding: 20px 0;
+    }
+
+    .memo-item {
+      padding-left: 26px;
+      border-left: 4px solid #E2C667;
+    }
+
+    .memo-item:nth-child(2) {
+      border-left-color: #B8C9B4;
+    }
+
+    .memo-item:nth-child(3) {
+      border-left-color: #D4B5A7;
+    }
+
+    .memo-item-label {
+      font-size: 22px;
+      font-weight: 600;
+      color: #7D7568;
+      margin-bottom: 10px;
+      letter-spacing: 0.04em;
+    }
+
+    .memo-item-text {
+      font-size: 31px;
+      line-height: 1.62;
+      color: #24221F;
+      font-weight: 400;
+    }
+
+    .memo-ask {
+      margin-top: 8px;
+      padding: 30px 32px;
+      background: #F1ECE0;
+      border-radius: 16px;
+      border: 1px solid #E2DAC9;
+    }
+
+    .memo-ask p {
+      font-size: 29px;
+      line-height: 1.6;
+      color: #1F1D1A;
+      font-weight: 500;
+    }
+
+    .memo-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 22px;
+      border-top: 1px dashed #DDD5C7;
+      font-size: 21px;
+      color: #8C8478;
+    }
+  </style>
+</head>
+<body>
+  <!-- Card 1: Clean bold black-on-cream cover -->
+  <section id="card-1" class="card cover-wrap active">
+    <div class="cover-top">
+      <span class="cover-pill">广场随便聊聊</span>
+      <span>01 / 02</span>
+    </div>
+
+    <div class="cover-center">
+      <h1 class="cover-title">
+        想看看大家<br />
+        平时拿 AI 干过<br />
+        <span class="marker">最离谱的事</span>是啥
+      </h1>
+      <p class="cover-sub">
+        不聊写代码，不聊高大上工作流<br />
+        就想听听那些鸡毛蒜皮的真实用法
+      </p>
+    </div>
+
+    <div class="cover-bottom">
+      <span>左滑看我先交的底</span>
+      <span>AI日常 瞎记</span>
+    </div>
+  </section>
+
+  <!-- Card 2: Personal imperfect examples + open hangout question -->
+  <section id="card-2" class="card memo-wrap">
+    <div class="memo-header">
+      <h2 class="memo-title">我先交底，干过最无聊的三件小事</h2>
+      <span class="memo-tag">02 / 02</span>
+    </div>
+
+    <div class="memo-body">
+      <div class="memo-item">
+        <div class="memo-item-label">周六点外卖</div>
+        <p class="memo-item-text">
+          花两分钟让它帮我写了一段“微辣但要非常香”的商家备注，结果老板真多抓了一把花生碎。
+        </p>
+      </div>
+
+      <div class="memo-item">
+        <div class="memo-item-label">凌晨一点半失眠</div>
+        <p class="memo-item-text">
+          让它用极慢语速念一段说明书，说实话一开始也没抱希望，结果念到第8分钟真睡着了。
+        </p>
+      </div>
+
+      <div class="memo-item">
+        <div class="memo-item-label">纠结剪不剪刘海</div>
+        <p class="memo-item-text">
+          发了三张原相机照片让它毒舌打分，它只给了6.5分，还客气地劝我先洗个头再重新拍。
+        </p>
+      </div>
+
+      <div class="memo-ask">
+        <p>评论区交出你们用过最奇怪、最生活化的玩法，让我长长见识。</p>
+      </div>
+    </div>
+
+    <div class="memo-footer">
+      <span>欢迎蹲在评论区互相抄作业</span>
+      <span>AI日常 瞎记</span>
+    </div>
+  </section>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "UnifiedContentDraft",
+  "description": "Structured content unit produced by the planner/render stages before manual or automated publishing.",
+  "type": "object",
+  "required": ["platform", "draft_id", "created_at", "mode", "title_or_hook", "body"],
+  "properties": {
+    "platform": { "type": "string", "enum": ["x", "xiaohongshu", "douyin"] },
+    "draft_id": { "type": "string" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "mode": { "type": "string", "enum": ["manual_draft", "auto_publish", "ready_bundle"] },
+    "format_id": { "type": "string" },
+    "title_or_hook": { "type": "string" },
+    "body": { "type": "string" },
+    "hashtags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "assets": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "reply_targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["target_url", "suggested_reply"],
+        "properties": {
+          "target_url": { "type": "string" },
+          "author_handle": { "type": "string" },
+          "suggested_reply": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+# Local runtime state & private account config (NEVER commit!)
+runtime/
+config/*.local.yaml
+
+# Python virtual environments & cache
+.venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# Node / Remotion build artifacts & dependencies
+node_modules/
+platforms/douyin/video-engine/out/
+platforms/douyin/video-engine/public/audio/
+platforms/douyin/video-engine/public/scenes/
+*.tsbuildinfo
+
+# Media & binary artifacts
+*.mp4
+*.mov
+*.mp3
+*.wav
+*.zip
+*.tar.gz
+
+# Environment & OS files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
