@@ -545,3 +545,149 @@ def apply_x_draft(task_id: str) -> dict[str, Any]:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(md, encoding="utf-8")
     return {"ok": True, "path": str(out_path), "drafts_md": md}
+
+
+def save_x_draft_files(draft: dict[str, Any]) -> dict[str, Any]:
+    """Persist structured X draft JSON and regenerated daily_drafts.md."""
+    x_dir = RUNTIME_DIR / "x"
+    x_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
+
+    clean = {
+        "main_post": str(draft.get("main_post") or "").strip(),
+        "cn_note": str(draft.get("cn_note") or "").strip(),
+        "card_headline": str(draft.get("card_headline") or "").strip(),
+        "eyebrow": str(draft.get("eyebrow") or "").strip(),
+        "badge": str(draft.get("badge") or "").strip(),
+        "desk_note": str(draft.get("desk_note") or "").strip(),
+        "card_metrics": draft.get("card_metrics") if isinstance(draft.get("card_metrics"), list) else [],
+        "reply_targets": draft.get("reply_targets") if isinstance(draft.get("reply_targets"), list) else [],
+        "status": str(draft.get("status") or "draft"),
+        "updated_at": now,
+    }
+    (x_dir / "current_draft.json").write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    replies_md = []
+    for idx, r in enumerate(clean["reply_targets"], 1):
+        if not isinstance(r, dict):
+            continue
+        replies_md.append(
+            f"### Target #{idx}: `{r.get('handle', '@peer')}`\n"
+            f"- **URL**: {r.get('url', '')}\n"
+            f"- **Note**: {r.get('note', '')}\n\n"
+            f"```text\n{str(r.get('reply', '')).strip()}\n```"
+        )
+
+    md = (
+        f"# Daily X Drafts — {now}\n\n"
+        f"- **Status**: `{clean['status']}`\n"
+        + (f"- **中文备忘**: {clean['cn_note']}\n" if clean["cn_note"] else "")
+        + "\n## 1. Original Main Post Draft (Pure English)\n\n"
+        f"```text\n{clean['main_post']}\n```\n\n"
+        + ("## 2. Mid-Tier Peer Reply Drafts\n\n" + "\n\n".join(replies_md) + "\n" if replies_md else "")
+    )
+    (x_dir / "daily_drafts.md").write_text(md, encoding="utf-8")
+    return {"ok": True, "draft": clean, "drafts_md": md}
+
+
+def dispatch_task_to_studios(task_id: str) -> dict[str, Any]:
+    """Dispatch all 3 generated platform sections of a Creator task into live Studio draft stores."""
+    task_file = TASKS_DIR / f"{task_id}.json"
+    if not task_file.exists():
+        raise FileNotFoundError(f"Task not found: {task_id}")
+    task = json.loads(task_file.read_text(encoding="utf-8"))
+    bundle = task.get("bundle")
+    if not isinstance(bundle, dict):
+        raise ValueError("Task has no generated bundle yet. Generate or import JSON first.")
+
+    dispatched: dict[str, Any] = {}
+
+    if isinstance(bundle.get("x"), dict):
+        xd = bundle["x"]
+        save_x_draft_files(
+            {
+                "main_post": xd.get("main_post", ""),
+                "cn_note": f"来源选题：{task.get('topic', '')}",
+                "card_headline": xd.get("card_headline", task.get("topic", "")),
+                "desk_note": xd.get("reply_angle", ""),
+                "card_metrics": xd.get("card_metrics") or [],
+                "reply_targets": [
+                    {"handle": "@peer", "url": "", "note": "同行切入角度", "reply": xd.get("reply_angle", "")}
+                ]
+                if xd.get("reply_angle")
+                else [],
+                "status": "draft",
+            }
+        )
+        dispatched["x"] = True
+
+    if isinstance(bundle.get("xiaohongshu"), dict):
+        r = bundle["xiaohongshu"]
+        xhs_dir = RUNTIME_DIR / "xiaohongshu"
+        xhs_dir.mkdir(parents=True, exist_ok=True)
+        xhs_draft = {
+            "format_id": str(r.get("format_id") or "life_comic"),
+            "title": str(r.get("title") or ""),
+            "body": str(r.get("body") or ""),
+            "hashtags": r.get("hashtags") if isinstance(r.get("hashtags"), list) else ["#AI夜校", "#普通人用AI"],
+            "slides": r.get("slide_outline") if isinstance(r.get("slide_outline"), list) else [str(r.get("body") or "")],
+            "status": "draft",
+            "source_task": task_id,
+            "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+        (xhs_dir / "current_draft.json").write_text(json.dumps(xhs_draft, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        dispatched["xiaohongshu"] = True
+
+    if isinstance(bundle.get("douyin"), dict):
+        dy = bundle["douyin"]
+        dy_root = RUNTIME_DIR / "douyin" / "drafts"
+        dy_root.mkdir(parents=True, exist_ok=True)
+        existing_nums = []
+        for p in dy_root.iterdir():
+            m = re.fullmatch(r"ep(\d+)", p.name)
+            if p.is_dir() and m:
+                existing_nums.append(int(m.group(1)))
+        next_num = max(existing_nums, default=0) + 1
+        ep_id = f"ep{next_num:02d}"
+        ep_dir = dy_root / ep_id
+        ep_dir.mkdir(parents=True, exist_ok=True)
+
+        beats = []
+        raw_beats = dy.get("beats") if isinstance(dy.get("beats"), list) else []
+        for i, b in enumerate(raw_beats, 1):
+            if not isinstance(b, dict):
+                continue
+            beats.append(
+                {
+                    "id": str(b.get("id") or f"{i:02d}"),
+                    "section": f"幕 {i:02d}",
+                    "accent": ["cyan", "amber", "violet"][(i - 1) % 3],
+                    "headline": str(b.get("headline") or f"第 {i} 幕"),
+                    "layout": "hero_cta" if i == len(raw_beats) else "cards",
+                    "narration": str(b.get("narration") or ""),
+                    "subtitle": str(b.get("subtitle") or b.get("narration") or ""),
+                }
+            )
+
+        ep_obj = {
+            "episode": ep_id,
+            "account": "creator",
+            "voice": str(dy.get("voice") or "zh-CN-XiaoxiaoNeural"),
+            "cover": {
+                "tag": f"AI 热点实测 · {ep_id.upper()}",
+                "title_line1": str(dy.get("hook_2s") or task.get("topic", ""))[:18],
+                "title_line2": str(dy.get("debate_cta") or "你怎么选？")[:20],
+                "stat": "30-45s 热点拆解",
+                "sub": str(dy.get("hook_2s") or ""),
+                "badge": "AI 辅助生成",
+            },
+            "publish": {
+                "title": str(dy.get("title") or f"{task.get('topic', '')} #AI #AIGC #AI新星计划 #抖音前沿科技首发计划"),
+                "disclosure": "内容由 AI 辅助生成",
+            },
+            "beats": beats,
+        }
+        (ep_dir / "episode.json").write_text(json.dumps(ep_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        dispatched["douyin_episode"] = ep_id
+
+    return {"ok": True, "task_id": task_id, "dispatched": dispatched}

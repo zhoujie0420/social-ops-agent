@@ -10,6 +10,8 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
+import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,12 +22,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, router, state_db  # noqa: E402
+from core import guardrails, notifier, renderer, router, state_db  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
 ALLOWED_MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mp3", ".wav"}
 ALLOWED_PLATFORMS = ("x", "xiaohongshu", "douyin")
+JOBS: dict[str, dict[str, Any]] = {}
 
 
 def _mask_secret(value: str) -> str:
@@ -136,12 +139,47 @@ def _get_overview_payload() -> dict[str, Any]:
     }
 
 
+def _parse_x_draft_fallback(x_dir: Path, drafts_md: str) -> dict[str, Any]:
+    main_post = ""
+    m_main = re.search(r"##\s*1\.[^\n]*\n[\s\S]*?```text\n([\s\S]*?)\n```", drafts_md)
+    if m_main:
+        main_post = m_main.group(1).strip()
+    else:
+        m_any = re.search(r"```text\n([\s\S]*?)\n```", drafts_md)
+        if m_any:
+            main_post = m_any.group(1).strip()
+
+    replies = []
+    for m_rep in re.finditer(r"###\s*Target[^\n]*`([^`]+)`[\s\S]*?Tweet URL\*\*:\s*(\S+)[\s\S]*?```text\n([\s\S]*?)\n```", drafts_md):
+        replies.append({"handle": m_rep.group(1), "url": m_rep.group(2), "note": "", "reply": m_rep.group(3).strip()})
+
+    return {
+        "main_post": main_post,
+        "cn_note": "从 daily_drafts.md 自动载入，可直接编辑并重新渲染卡片",
+        "card_headline": "Macro Tape & Liquidity",
+        "eyebrow": "",
+        "badge": "Desk Tape · Live",
+        "desk_note": "Balance sheets beat narrative every cycle.",
+        "card_metrics": [
+            {"label": "US 10Y YIELD", "tag": "Rates", "value": "5.0%+", "sub": "Pre-FOMC pressure"},
+            {"label": "BTC FLUSH", "tag": "Deleverage", "value": "$5.0B+", "sub": "Spot vs perp reset"},
+            {"label": "AI RUN-RATE", "tag": "Capex", "value": "~$50B", "sub": "GPU debt watch"},
+            {"label": "23/5 BOOKS", "tag": "Liquidity", "value": "9 PM ET", "sub": "Thin overnight depth"},
+        ],
+        "reply_targets": replies,
+        "status": "draft",
+    }
+
+
 def _get_drafts_payload() -> dict[str, Any]:
     # 1. X
     x_dir = RUNTIME_ROOT / "x"
     x_drafts_path = x_dir / "daily_drafts.md"
     x_card_path = x_dir / "x_card.png"
     x_drafts_md = x_drafts_path.read_text(encoding="utf-8") if x_drafts_path.exists() else ""
+    x_draft = _safe_json_load(x_dir / "current_draft.json")
+    if not isinstance(x_draft, dict):
+        x_draft = _parse_x_draft_fallback(x_dir, x_drafts_md)
 
     # 2. Xiaohongshu
     xhs_dir = RUNTIME_ROOT / "xiaohongshu"
@@ -149,6 +187,20 @@ def _get_drafts_payload() -> dict[str, Any]:
     xhs_hist = _safe_json_load(xhs_dir / "analytics_history.json")
     xhs_latest = xhs_hist[-1] if isinstance(xhs_hist, list) and xhs_hist else {}
     attr = state_db.get_attribution("xiaohongshu")
+    xhs_draft = _safe_json_load(xhs_dir / "current_draft.json")
+    if not isinstance(xhs_draft, dict):
+        pub_today = xhs_latest.get("published_today") if isinstance(xhs_latest.get("published_today"), dict) else {}
+        xhs_draft = {
+            "format_id": str(pub_today.get("format_id") or "life_comic"),
+            "title": str(pub_today.get("title") or "如果ai能帮我推掉不想去的局"),
+            "body": str(pub_today.get("comment_spark") or "下班后不想应付无效社交，让AI帮我想了个高情商又体面的理由，说实话一开始我也没抱希望，结果对方居然秒懂还夸我贴心。"),
+            "hashtags": pub_today.get("hashtags") or ["#AI夜校", "#普通人用AI", "#生活碎片"],
+            "slides": [
+                str(pub_today.get("title") or "普通人的真实AI日常切片"),
+                str(pub_today.get("comment_spark") or "分享一件今天用AI省心的生活小事"),
+            ],
+            "status": str(pub_today.get("status") or "draft"),
+        }
 
     # 3. Douyin
     dy_drafts_root = RUNTIME_ROOT / "douyin" / "drafts"
@@ -156,7 +208,10 @@ def _get_drafts_payload() -> dict[str, Any]:
     if dy_drafts_root.exists():
         ep_dirs = sorted([p for p in dy_drafts_root.iterdir() if p.is_dir()], key=lambda p: p.name, reverse=True)
         for ep_dir in ep_dirs:
+            if not (ep_dir / "episode.json").is_file():
+                continue
             ep_json = _safe_json_load(ep_dir / "episode.json") or {}
+            manifest = _safe_json_load(ep_dir / "manifest.json") or {}
             receipt = _safe_json_load(ep_dir / "publish_receipt.json")
             frames_dir = ep_dir / "frames"
             cover_url = None
@@ -175,7 +230,9 @@ def _get_drafts_payload() -> dict[str, Any]:
                 {
                     "id": ep_dir.name,
                     "title": (ep_json.get("publish") or {}).get("title") or ep_dir.name,
+                    "voice": ep_json.get("voice") or manifest.get("voice") or "zh-CN-XiaoxiaoNeural",
                     "cover": ep_json.get("cover") or {},
+                    "publish": ep_json.get("publish") or {},
                     "beats": ep_json.get("beats") or [],
                     "cover_url": cover_url,
                     "preview_url": preview_url,
@@ -186,11 +243,13 @@ def _get_drafts_payload() -> dict[str, Any]:
 
     return {
         "x": {
+            "draft": x_draft,
             "drafts_md": x_drafts_md,
             "card_url": "/media/x/x_card.png" if x_card_path.exists() else None,
             "updated_at": x_drafts_path.stat().st_mtime if x_drafts_path.exists() else None,
         },
         "xiaohongshu": {
+            "draft": xhs_draft,
             "card_urls": [f"/media/xiaohongshu/{name}" for name in xhs_cards],
             "published_today": xhs_latest.get("published_today"),
             "notes": (xhs_latest.get("notes") or [])[:10],
@@ -200,6 +259,46 @@ def _get_drafts_payload() -> dict[str, Any]:
             "episodes": episodes,
         },
     }
+
+
+def _run_douyin_render_job(job_id: str, ep_id: str, voice: str) -> None:
+    ep_dir = (RUNTIME_ROOT / "douyin" / "drafts" / ep_id).resolve()
+    venv_py = RUNTIME_ROOT / "douyin" / ".venv" / "bin" / "python"
+    py_audio = str(venv_py if venv_py.exists() else sys.executable)
+    gen_script = str(REPO_ROOT / "platforms" / "douyin" / "scripts" / "generate_audio.py")
+    ren_script = str(REPO_ROOT / "platforms" / "douyin" / "scripts" / "render_vibemotion.py")
+    logs: list[str] = []
+
+    try:
+        JOBS[job_id]["step"] = "1/2 正在合成 Edge-TTS 配音..."
+        r1 = subprocess.run(
+            [py_audio, gen_script, "--episode-dir", str(ep_dir), "--voice", voice, "--rate", "+28%"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        logs.append((r1.stdout or "") + (r1.stderr or ""))
+        if r1.returncode != 0:
+            raise RuntimeError(f"generate_audio failed: {logs[-1][-400:]}")
+
+        JOBS[job_id]["step"] = "2/2 正在运行 Remotion 渲染 1080×1920 MP4..."
+        r2 = subprocess.run(
+            [sys.executable, ren_script, "--episode-dir", str(ep_dir)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        logs.append((r2.stdout or "") + (r2.stderr or ""))
+        if r2.returncode != 0:
+            raise RuntimeError(f"render_vibemotion failed: {logs[-1][-400:]}")
+
+        JOBS[job_id]["status"] = "done"
+        JOBS[job_id]["step"] = "渲染完成"
+        JOBS[job_id]["log_tail"] = "\n".join(logs)[-800:]
+    except Exception as exc:
+        JOBS[job_id]["status"] = "error"
+        JOBS[job_id]["step"] = str(exc)[:240]
+        JOBS[job_id]["log_tail"] = "\n".join(logs)[-800:]
 
 
 def _get_notify_status_payload() -> dict[str, Any]:
@@ -365,6 +464,13 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, router.get_llm_status())
         elif path == "/api/tasks":
             self._send_json(200, {"tasks": router.list_tasks(limit=15)})
+        elif path.startswith("/api/jobs/"):
+            job_id = path[len("/api/jobs/"):].strip()
+            job = JOBS.get(job_id)
+            if not job:
+                self._send_json(404, {"error": f"Job not found: {job_id}"})
+            else:
+                self._send_json(200, job)
         else:
             self._send_json(404, {"error": f"Unknown endpoint: {path}"})
 
@@ -489,12 +595,162 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
+        elif path == "/api/router/dispatch-all":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            task_id = str(body.get("task_id") or "").strip()
+            try:
+                res = router.dispatch_task_to_studios(task_id)
+                self._send_json(200, res)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/studio/x/render":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                if body.get("main_post") is not None:
+                    router.save_x_draft_files(body)
+                res = renderer.render_x_card(body)
+                self._send_json(200, res)
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
+        elif path == "/api/studio/xiaohongshu/render":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                xhs_dir = RUNTIME_ROOT / "xiaohongshu"
+                xhs_dir.mkdir(parents=True, exist_ok=True)
+                if body.get("title") or body.get("body"):
+                    (xhs_dir / "current_draft.json").write_text(
+                        json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                    )
+                res = renderer.render_xhs_cards(body)
+                self._send_json(200, res)
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
+        elif path == "/api/studio/douyin/new-episode":
+            dy_root = RUNTIME_ROOT / "douyin" / "drafts"
+            dy_root.mkdir(parents=True, exist_ok=True)
+            nums = [int(m.group(1)) for p in dy_root.iterdir() if p.is_dir() and (m := re.fullmatch(r"ep(\d+)", p.name))]
+            ep_id = f"ep{max(nums, default=0) + 1:02d}"
+            ep_dir = dy_root / ep_id
+            ep_dir.mkdir(parents=True, exist_ok=True)
+            ep_obj = {
+                "episode": ep_id,
+                "account": "creator",
+                "voice": "zh-CN-XiaoxiaoNeural",
+                "cover": {
+                    "tag": f"AI 热点实测 · {ep_id.upper()}",
+                    "title_line1": "2026 AI 热点拆解",
+                    "title_line2": "普通人真实避坑指南",
+                    "stat": "30-45s 热点实测",
+                    "sub": "两秒反常识开场 + 结尾立场站队",
+                    "badge": "AI 辅助生成",
+                },
+                "publish": {
+                    "title": "AI 热点怎么跟？普通人真实测试给你看 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划",
+                    "disclosure": "内容由 AI 辅助生成",
+                },
+                "beats": [
+                    {"id": "01", "section": "幕 01", "accent": "cyan", "headline": "热搜引爆", "layout": "cards", "narration": "先用一句话抛出今天最有争议的 AI 热点。", "subtitle": "抛出今日核心 AI 热点"},
+                    {"id": "02", "section": "幕 02", "accent": "amber", "headline": "站队提问", "layout": "hero_cta", "narration": "如果是你，你会选省事还是自己动手？", "subtitle": "你会怎么选？"},
+                ],
+            }
+            (ep_dir / "episode.json").write_text(json.dumps(ep_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            self._send_json(200, {"ok": True, "episode_id": ep_id, "episode": ep_obj})
+        elif path == "/api/studio/douyin/render":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            ep_id = str(body.get("episode_id") or "").strip()
+            voice = str(body.get("voice") or "zh-CN-XiaoxiaoNeural").strip()
+            drafts_root = (RUNTIME_ROOT / "douyin" / "drafts").resolve()
+            ep_dir = (drafts_root / ep_id).resolve()
+            if not ep_id or not ep_dir.is_relative_to(drafts_root) or not (ep_dir / "episode.json").is_file():
+                self._send_json(404, {"error": f"Episode not found: {ep_id}"})
+                return
+            job_id = f"job_{uuid.uuid4().hex[:8]}"
+            JOBS[job_id] = {"job_id": job_id, "episode_id": ep_id, "status": "running", "step": "准备任务中...", "log_tail": ""}
+            t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, voice), daemon=True)
+            t.start()
+            self._send_json(200, {"ok": True, "job_id": job_id, "episode_id": ep_id})
+        elif path == "/api/studio/mark-published":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            plat = str(body.get("platform") or "").strip().lower()
+            if plat not in ALLOWED_PLATFORMS:
+                self._send_json(400, {"error": "Invalid platform"})
+                return
+            res = state_db.mark_published(
+                platform=plat,
+                external_id=str(body.get("external_id") or ""),
+                title=str(body.get("title") or f"{plat} post"),
+                format_id=str(body.get("format_id") or ""),
+                status="published",
+            )
+            if plat in ("x", "xiaohongshu"):
+                p_draft = RUNTIME_ROOT / plat / "current_draft.json"
+                if p_draft.exists():
+                    obj = _safe_json_load(p_draft)
+                    if isinstance(obj, dict):
+                        obj["status"] = "published"
+                        p_draft.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            self._send_json(200, res)
         else:
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
-        if path == "/api/llm/config":
+        if path == "/api/studio/x/draft":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON payload"})
+                return
+            self._send_json(200, router.save_x_draft_files(body))
+        elif path == "/api/studio/xiaohongshu/draft":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON payload"})
+                return
+            xhs_dir = RUNTIME_ROOT / "xiaohongshu"
+            xhs_dir.mkdir(parents=True, exist_ok=True)
+            (xhs_dir / "current_draft.json").write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            self._send_json(200, {"ok": True, "draft": body})
+        elif path.startswith("/api/studio/douyin/episode/"):
+            ep_id = path[len("/api/studio/douyin/episode/"):].strip()
+            drafts_root = (RUNTIME_ROOT / "douyin" / "drafts").resolve()
+            ep_dir = (drafts_root / ep_id).resolve()
+            ep_file = ep_dir / "episode.json"
+            if not ep_id or not ep_dir.is_relative_to(drafts_root) or not ep_file.is_file():
+                self._send_json(404, {"error": f"Episode not found: {ep_id}"})
+                return
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON payload"})
+                return
+            ep_data = _safe_json_load(ep_file) or {}
+            if "title" in body:
+                ep_data.setdefault("publish", {})["title"] = str(body["title"])
+            if "voice" in body:
+                ep_data["voice"] = str(body["voice"])
+            if isinstance(body.get("cover"), dict):
+                ep_data.setdefault("cover", {}).update(body["cover"])
+            if isinstance(body.get("beats"), list):
+                ep_data["beats"] = body["beats"]
+            ep_file.write_text(json.dumps(ep_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            self._send_json(200, {"ok": True, "episode": ep_data})
+        elif path == "/api/llm/config":
             body = self._read_json_body()
             if body is None:
                 self._send_json(400, {"error": "Invalid JSON payload"})

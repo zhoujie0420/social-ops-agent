@@ -506,3 +506,40 @@ def is_reply_duplicate(platform: str, target_url: str, db_path: Path | None = No
         return row is not None
     finally:
         conn.close()
+
+
+def mark_published(
+    *,
+    platform: str,
+    external_id: str,
+    title: str,
+    format_id: str = "",
+    status: str = "published",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Record a manually or semi-automatically published item directly into SQLite."""
+    now = datetime.now().astimezone()
+    pub_str = now.strftime("%Y-%m-%d %H:%M") if platform == "xiaohongshu" else now.isoformat(timespec="seconds")
+    final_id = external_id or f"{platform}_{now.strftime('%Y%m%d_%H%M%S')}"
+    conn = _connect(db_path)
+    try:
+        _upsert_content_item(
+            conn,
+            platform=platform,
+            external_id=final_id,
+            title=title,
+            format_id=format_id or "manual",
+            status=status,
+            published_at=pub_str,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "ok": True,
+        "platform": platform,
+        "external_id": final_id,
+        "title": title,
+        "format_id": format_id,
+        "published_at": pub_str,
+    }

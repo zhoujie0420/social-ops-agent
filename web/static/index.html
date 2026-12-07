@@ -194,8 +194,9 @@
                 <p class="card-sub" id="cr-results-meta"></p>
               </div>
               <div class="btn-row">
-                <button id="btn-cr-apply-x" class="btn btn-secondary">📝 写入 X 草稿箱</button>
-                <button id="btn-cr-push" class="btn btn-primary">📲 整包推送到飞书/Lark</button>
+                <button id="btn-cr-dispatch-all" class="btn btn-primary">🚀 一键全量导入三平台审阅工坊</button>
+                <button id="btn-cr-apply-x" class="btn btn-secondary">📝 仅写 X 草稿</button>
+                <button id="btn-cr-push" class="btn btn-secondary">📲 整包推送飞书</button>
               </div>
             </div>
             <div id="cr-results-grid" class="creator-grid"></div>
@@ -215,10 +216,23 @@
 
         <!-- VIEW 2: STUDIO & DRAFTS -->
         <section id="view-studio" class="view-panel hidden">
-          <div class="subtabs" id="studio-tabs">
-            <button class="subtab active" data-studio="x">X 英文草稿包</button>
-            <button class="subtab" data-studio="xiaohongshu">小红书图文预览</button>
-            <button class="subtab" data-studio="douyin">抖音短视频成片</button>
+          <div class="studio-header-bar">
+            <div class="subtabs" id="studio-tabs">
+              <button class="subtab active" data-studio="x">X 英文工坊</button>
+              <button class="subtab" data-studio="xiaohongshu">小红书图文工坊</button>
+              <button class="subtab" data-studio="douyin">抖音短视频工坊</button>
+            </div>
+            <div class="workflow-strip" aria-label="统一发布工作流">
+              <span class="wf-step">① 在线编辑</span>
+              <span class="wf-arrow">→</span>
+              <span class="wf-step">② 渲染图/视频</span>
+              <span class="wf-arrow">→</span>
+              <span class="wf-step">③ 合规质检</span>
+              <span class="wf-arrow">→</span>
+              <span class="wf-step">④ 复制/推飞书</span>
+              <span class="wf-arrow">→</span>
+              <span class="wf-step">⑤ 标记已发布入库</span>
+            </div>
           </div>
 
           <!-- X Studio -->
@@ -226,13 +240,16 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">X（零写入雷达 + 草稿模式）</h2>
-                  <p class="card-sub">本地生成暗黑风宏观数据卡 + 纯英文草稿，手机端 30 秒复制发布，彻底规避封控</p>
+                  <h2 class="card-title">X 英文工坊（零写入安全闭环） <span id="x-draft-status" class="badge badge-info">draft</span></h2>
+                  <p class="card-sub">在线修改英文推文与卡片指标 → 一键 Chrome 渲染 PNG → 合规预检 → 推飞书手机复制 → 标记入库</p>
                 </div>
                 <div class="btn-row">
-                  <button id="btn-x-copy" class="btn btn-secondary">📋 复制全部草稿</button>
-                  <button id="btn-x-check" class="btn btn-secondary">🛡️ 合规预检</button>
-                  <button id="btn-x-push" class="btn btn-primary">📲 推送到飞书/Lark</button>
+                  <button id="btn-x-save" class="btn btn-secondary">💾 保存</button>
+                  <button id="btn-x-render" class="btn btn-secondary">🎨 渲染卡片 PNG</button>
+                  <button id="btn-x-check" class="btn btn-secondary">🛡️ 合规质检</button>
+                  <button id="btn-x-copy" class="btn btn-secondary">📋 复制纯英文主贴</button>
+                  <button id="btn-x-push" class="btn btn-secondary">📲 推飞书</button>
+                  <button id="btn-x-mark" class="btn btn-primary">✅ 标记已发布入库</button>
                 </div>
               </div>
               <div id="x-compliance-banner" class="banner hidden"></div>
@@ -240,11 +257,29 @@
                 <div class="media-box">
                   <div class="media-label">今日数据卡片预览（1200×675@2x）</div>
                   <img id="x-card-img" class="card-img-x" alt="X Data Card Preview" />
-                  <div id="x-card-empty" class="empty-state hidden">暂无渲染卡片 x_card.png</div>
+                  <div id="x-card-empty" class="empty-state hidden">暂无渲染卡片，点击上方「渲染卡片 PNG」即时生成</div>
+                  <div class="media-label mt-16">同行神评草稿参考（daily_drafts.md）</div>
+                  <pre id="x-drafts-pre" class="code-pre code-pre-sm"></pre>
                 </div>
-                <div class="draft-box">
-                  <div class="media-label">daily_drafts.md 原文</div>
-                  <pre id="x-drafts-pre" class="code-pre"></pre>
+                <div class="form-stack">
+                  <div class="form-field">
+                    <label>纯英文主贴正文（无标签 · 无外链 · 无中文）</label>
+                    <textarea id="x-edit-main" class="textarea-input" rows="7" placeholder="Enter pure English desk commentary..."></textarea>
+                  </div>
+                  <div class="form-grid">
+                    <div class="form-field">
+                      <label>卡片大标题 (Headline)</label>
+                      <input id="x-edit-headline" class="text-input" type="text" placeholder="Macro Tape vs. Thin Depth" />
+                    </div>
+                    <div class="form-field">
+                      <label>中文备忘 / 底部 Desk Note</label>
+                      <input id="x-edit-note" class="text-input" type="text" placeholder="Balance sheets beat hype..." />
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label>卡片 4 项数据指标（JSON 数组：label / tag / value / sub）</label>
+                    <textarea id="x-edit-metrics" class="textarea-input mono-input" rows="6"></textarea>
+                  </div>
                 </div>
               </div>
             </div>
@@ -255,17 +290,61 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">小红书图文工坊（5 版式生活化轮换）</h2>
-                  <p class="card-sub">900×1200@2x 卡片实时预览 · 自动展示当前冷却禁忌防止重复模板</p>
+                  <h2 class="card-title">小红书图文工坊（5 版式轮换） <span id="xhs-draft-status" class="badge badge-info">draft</span></h2>
+                  <p class="card-sub">在线编辑文案与分卡大纲 → 一键渲染 900×1200@2x 图组 → 黑话与冷却质检 → 推飞书/发文 → 标记入库</p>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-xhs-save" class="btn btn-secondary">💾 保存</button>
+                  <button id="btn-xhs-render" class="btn btn-secondary">🎨 一键生成卡片 PNG</button>
+                  <button id="btn-xhs-check" class="btn btn-secondary">🛡️ 合规+冷却质检</button>
+                  <button id="btn-xhs-copy" class="btn btn-secondary">📋 复制标题+正文</button>
+                  <button id="btn-xhs-push" class="btn btn-secondary">📲 推飞书</button>
+                  <button id="btn-xhs-mark" class="btn btn-primary">✅ 标记已发布入库</button>
                 </div>
               </div>
               <div id="xhs-cooldown-banner" class="banner banner-info"></div>
-              <div id="xhs-gallery" class="gallery-grid"></div>
+              <div id="xhs-compliance-banner" class="banner hidden"></div>
+              <div class="grid-studio-x">
+                <div>
+                  <div class="media-label">900×1200@2x 卡片实时画廊</div>
+                  <div id="xhs-gallery" class="gallery-grid"></div>
+                </div>
+                <div class="form-stack">
+                  <div class="form-grid">
+                    <div class="form-field">
+                      <label>视觉版式 (format_id)</label>
+                      <select id="xhs-edit-format" class="select-input">
+                        <option value="life_comic">life_comic（日常手绘涂鸦风）</option>
+                        <option value="community_chat">community_chat（广场茶话会）</option>
+                        <option value="honest_review">honest_review（真实踩坑对比卡）</option>
+                        <option value="opinion_note">opinion_note（米白宋体碎碎念）</option>
+                        <option value="light_infographic">light_infographic（下班清单 · 限1/5）</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label>笔记标题 <span id="xhs-title-len" class="badge">0 / 20</span></label>
+                      <input id="xhs-edit-title" class="text-input" type="text" placeholder="<=20字生活化标题，严禁技术黑话" />
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label>笔记正文</label>
+                    <textarea id="xhs-edit-body" class="textarea-input" rows="5"></textarea>
+                  </div>
+                  <div class="form-field">
+                    <label>话题标签（空格分隔）</label>
+                    <input id="xhs-edit-tags" class="text-input" type="text" placeholder="#AI夜校 #普通人用AI #生活碎片" />
+                  </div>
+                  <div class="form-field">
+                    <label>各张卡片文案（每行一张，最多 4 张，用于生成 PNG）</label>
+                    <textarea id="xhs-edit-slides" class="textarea-input" rows="4" placeholder="封面副标题摘要&#10;第2张卡片具体生活场景文案&#10;第3张卡片互动提问收尾"></textarea>
+                  </div>
+                </div>
+              </div>
               <div class="table-wrap mt-16">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>笔记标题</th>
+                      <th>历史笔记标题</th>
                       <th>版式 (format_id)</th>
                       <th>发布时间</th>
                       <th>状态</th>
@@ -284,20 +363,27 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">抖音 Remotion 短视频工坊（1080×1920 30fps）</h2>
-                  <p class="card-sub">切换历史/最新期次，直接在线播放成片、检查封面帧与逐幕口播，并运行禁词扫描</p>
+                  <h2 class="card-title">抖音短视频工坊（1080×1920 30fps）</h2>
+                  <p class="card-sub">在线改标题与逐幕口播 → 一键 Edge-TTS 配音 + Remotion 渲染 → 禁词扫描 → 推飞书 → 标记入库</p>
                 </div>
                 <div class="btn-row">
                   <select id="douyin-ep-select" class="select-input"></select>
-                  <button id="btn-dy-check" class="btn btn-primary">🛡️ 扫描本期禁词</button>
+                  <button id="btn-dy-new" class="btn btn-secondary">＋ 新建一期</button>
+                  <button id="btn-dy-save" class="btn btn-secondary">💾 保存脚本</button>
+                  <button id="btn-dy-render" class="btn btn-secondary">🎬 合成配音+渲染</button>
+                  <button id="btn-dy-check" class="btn btn-secondary">🛡️ 扫描禁词</button>
+                  <button id="btn-dy-copy" class="btn btn-secondary">📋 复制标题</button>
+                  <button id="btn-dy-push" class="btn btn-secondary">📲 推飞书</button>
+                  <button id="btn-dy-mark" class="btn btn-primary">✅ 标记已发布入库</button>
                 </div>
               </div>
+              <div id="dy-render-status" class="banner banner-info hidden"></div>
               <div id="dy-compliance-banner" class="banner hidden"></div>
               <div class="grid-studio-dy">
                 <div class="dy-player-col">
                   <div class="media-label">成片在线播放（MP4 Range 流）</div>
                   <video id="dy-video-player" class="dy-video" controls preload="metadata"></video>
-                  <div id="dy-video-empty" class="empty-state hidden">本期暂未渲染 MP4 成片</div>
+                  <div id="dy-video-empty" class="empty-state hidden">本期暂未渲染 MP4，点击「合成配音+渲染」生成</div>
                   <div class="dy-stills">
                     <div>
                       <div class="media-label">封面帧</div>
@@ -309,9 +395,30 @@
                     </div>
                   </div>
                 </div>
-                <div class="dy-beats-col">
-                  <div class="media-label">发布标题与分镜口播拆解</div>
-                  <div id="dy-ep-title" class="ep-title-box"></div>
+                <div class="form-stack">
+                  <div class="form-field">
+                    <label>抖音发布标题（需含 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划）</label>
+                    <input id="dy-edit-title" class="text-input" type="text" />
+                  </div>
+                  <div class="form-grid">
+                    <div class="form-field">
+                      <label>封面主标题 Line 1</label>
+                      <input id="dy-edit-cover1" class="text-input" type="text" />
+                    </div>
+                    <div class="form-field">
+                      <label>封面副标题 Line 2</label>
+                      <input id="dy-edit-cover2" class="text-input" type="text" />
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label>配音音色 (Edge-TTS 轮换)</label>
+                    <select id="dy-edit-voice" class="select-input">
+                      <option value="zh-CN-XiaoxiaoNeural">晓晓 (zh-CN-XiaoxiaoNeural · 自然女声)</option>
+                      <option value="zh-CN-YunxiNeural">云希 (zh-CN-YunxiNeural · 轻快男声)</option>
+                      <option value="zh-CN-YunjianNeural">云健 (zh-CN-YunjianNeural · 稳重解说)</option>
+                    </select>
+                  </div>
+                  <div class="media-label">逐幕脚本（可直接修改每幕标题与口播，同步更新字幕）</div>
                   <div id="dy-beats-list" class="beats-list"></div>
                 </div>
               </div>

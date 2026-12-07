@@ -207,7 +207,14 @@ function renderDrafts() {
   const d = state.drafts;
   if (!d) return;
 
-  // X
+  // 1. X Studio
+  const xd = d.x.draft || {};
+  document.getElementById("x-draft-status").textContent = xd.status || "draft";
+  document.getElementById("x-edit-main").value = xd.main_post || "";
+  document.getElementById("x-edit-headline").value = xd.card_headline || "";
+  document.getElementById("x-edit-note").value = xd.desk_note || xd.cn_note || "";
+  document.getElementById("x-edit-metrics").value = JSON.stringify(xd.card_metrics || [], null, 2);
+
   const xImg = document.getElementById("x-card-img");
   const xEmpty = document.getElementById("x-card-empty");
   if (d.x.card_url) {
@@ -220,7 +227,16 @@ function renderDrafts() {
   }
   document.getElementById("x-drafts-pre").textContent = d.x.drafts_md || "暂无 daily_drafts.md 草稿";
 
-  // Xiaohongshu
+  // 2. Xiaohongshu Studio
+  const xhsD = d.xiaohongshu.draft || {};
+  document.getElementById("xhs-draft-status").textContent = xhsD.status || "draft";
+  document.getElementById("xhs-edit-format").value = xhsD.format_id || "life_comic";
+  document.getElementById("xhs-edit-title").value = xhsD.title || "";
+  document.getElementById("xhs-edit-body").value = xhsD.body || "";
+  document.getElementById("xhs-edit-tags").value = (xhsD.hashtags || []).join(" ");
+  document.getElementById("xhs-edit-slides").value = (xhsD.slides || []).join("\n");
+  updateXhsTitleCounter();
+
   const cd = d.xiaohongshu.cooldowns || {};
   document.getElementById("xhs-cooldown-banner").innerHTML =
     `<strong>当前版式冷却保护：</strong>最近 2 篇禁复用的版式为 <code>${esc((cd.last_2_formats || []).join(" / ") || "无")}</code>；信息图上限(1/5)：<strong>${cd.light_infographic_blocked ? "冷却中" : "可用"}</strong>；7天内使用过「把XX发给ai」：<strong>${cd.ba_pattern_used_last_7d ? "是" : "否"}</strong>。`;
@@ -233,7 +249,7 @@ function renderDrafts() {
           <div class="gallery-cap">${esc(u.split("/").pop())}</div>
         </div>
       `).join("")
-    : `<div class="empty-state">暂无 card_*.png 预览图</div>`;
+    : `<div class="empty-state">暂无 card_*.png，点击「一键生成卡片 PNG」即时渲染</div>`;
 
   const notes = d.xiaohongshu.notes || [];
   document.getElementById("xhs-notes-body").innerHTML = notes.map((n) => `
@@ -247,18 +263,26 @@ function renderDrafts() {
     </tr>
   `).join("");
 
-  // Douyin
+  // 3. Douyin Studio
   const eps = d.douyin.episodes || [];
   const sel = document.getElementById("douyin-ep-select");
-  sel.innerHTML = eps.map((ep) => `<option value="${esc(ep.id)}">${esc(ep.id)} · ${esc((ep.title || "").slice(0, 26))}</option>`).join("");
+  sel.innerHTML = eps.map((ep) => `<option value="${esc(ep.id)}">${esc(ep.id)} · ${esc((ep.title || "").slice(0, 22))}</option>`).join("");
   if (eps.length) {
     if (!state.selectedEp || !eps.some((e) => e.id === state.selectedEp)) {
-      state.selectedEp = eps[0].id;
+      state.selectedEp = (eps.find((e) => e.video_url) || eps[0]).id;
     }
     sel.value = state.selectedEp;
     renderDouyinEpisode(state.selectedEp);
   }
 }
+
+function updateXhsTitleCounter() {
+  const len = (document.getElementById("xhs-edit-title").value || "").length;
+  const el = document.getElementById("xhs-title-len");
+  el.textContent = `${len} / 20`;
+  el.className = `badge ${len > 20 ? "badge-err" : "badge-ok"}`;
+}
+document.getElementById("xhs-edit-title").addEventListener("input", updateXhsTitleCounter);
 
 function renderDouyinEpisode(epId) {
   const ep = (state.drafts?.douyin?.episodes || []).find((e) => e.id === epId);
@@ -266,7 +290,7 @@ function renderDouyinEpisode(epId) {
   const videoEl = document.getElementById("dy-video-player");
   const videoEmpty = document.getElementById("dy-video-empty");
   if (ep.video_url) {
-    videoEl.src = ep.video_url;
+    videoEl.src = `${ep.video_url}?t=${Date.now()}`;
     videoEl.classList.remove("hidden");
     videoEmpty.classList.add("hidden");
   } else {
@@ -276,21 +300,26 @@ function renderDouyinEpisode(epId) {
   }
 
   const cov = document.getElementById("dy-cover-img");
-  cov.src = ep.cover_url || "";
+  cov.src = ep.cover_url ? `${ep.cover_url}?t=${Date.now()}` : "";
   cov.classList.toggle("hidden", !ep.cover_url);
 
   const prev = document.getElementById("dy-preview-img");
-  prev.src = ep.preview_url || "";
+  prev.src = ep.preview_url ? `${ep.preview_url}?t=${Date.now()}` : "";
   prev.classList.toggle("hidden", !ep.preview_url);
 
-  document.getElementById("dy-ep-title").textContent = ep.title || ep.id;
-  document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b) => `
-    <div class="beat-item">
+  document.getElementById("dy-edit-title").value = ep.title || "";
+  document.getElementById("dy-edit-cover1").value = ep.cover?.title_line1 || "";
+  document.getElementById("dy-edit-cover2").value = ep.cover?.title_line2 || "";
+  document.getElementById("dy-edit-voice").value = ep.voice || "zh-CN-XiaoxiaoNeural";
+
+  document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b, idx) => `
+    <div class="beat-item" data-beat-idx="${idx}">
       <div class="beat-head">
-        <span>幕 ${esc(b.id)} · ${esc(b.headline || b.section || "")}</span>
+        <span>幕 ${esc(b.id)}</span>
         <span class="badge">${esc(b.layout || "scene")}</span>
       </div>
-      <div class="beat-text">${esc(b.narration || b.subtitle || "")}</div>
+      <input class="text-input dy-beat-headline" value="${esc(b.headline || "")}" placeholder="本幕大字标题" />
+      <textarea class="textarea-input dy-beat-narration" rows="2" placeholder="本幕口播与字幕文案">${esc(b.narration || b.subtitle || "")}</textarea>
     </div>
   `).join("") || `<div class="empty-state">无分镜数据</div>`;
 }
@@ -300,17 +329,99 @@ document.getElementById("douyin-ep-select").addEventListener("change", (e) => {
   renderDouyinEpisode(state.selectedEp);
 });
 
+function collectXDraftForm() {
+  let metrics = [];
+  try {
+    metrics = JSON.parse(document.getElementById("x-edit-metrics").value || "[]");
+  } catch {
+    throw new Error("卡片指标 JSON 格式有误，请检查括号与引号");
+  }
+  const existing = state.drafts?.x?.draft || {};
+  return {
+    ...existing,
+    main_post: document.getElementById("x-edit-main").value.trim(),
+    card_headline: document.getElementById("x-edit-headline").value.trim(),
+    desk_note: document.getElementById("x-edit-note").value.trim(),
+    cn_note: document.getElementById("x-edit-note").value.trim(),
+    card_metrics: Array.isArray(metrics) ? metrics : [],
+  };
+}
+
+function collectXhsDraftForm() {
+  const tagsRaw = document.getElementById("xhs-edit-tags").value.trim();
+  const hashtags = tagsRaw ? tagsRaw.split(/\s+/).filter(Boolean) : [];
+  const slides = document.getElementById("xhs-edit-slides").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  return {
+    format_id: document.getElementById("xhs-edit-format").value,
+    title: document.getElementById("xhs-edit-title").value.trim(),
+    body: document.getElementById("xhs-edit-body").value.trim(),
+    hashtags,
+    slides,
+    status: state.drafts?.xiaohongshu?.draft?.status || "draft",
+  };
+}
+
+function collectDouyinForm() {
+  const ep = (state.drafts?.douyin?.episodes || []).find((e) => e.id === state.selectedEp);
+  const origBeats = ep?.beats || [];
+  const beats = [...document.querySelectorAll("#dy-beats-list .beat-item")].map((el, idx) => {
+    const orig = origBeats[idx] || { id: `${String(idx + 1).padStart(2, "0")}`, section: `幕 ${idx + 1}`, layout: "cards" };
+    const nar = el.querySelector(".dy-beat-narration").value.trim();
+    return {
+      ...orig,
+      headline: el.querySelector(".dy-beat-headline").value.trim(),
+      narration: nar,
+      subtitle: nar,
+    };
+  });
+  return {
+    title: document.getElementById("dy-edit-title").value.trim(),
+    voice: document.getElementById("dy-edit-voice").value,
+    cover: {
+      ...(ep?.cover || {}),
+      title_line1: document.getElementById("dy-edit-cover1").value.trim(),
+      title_line2: document.getElementById("dy-edit-cover2").value.trim(),
+    },
+    beats,
+  };
+}
+
+// X Studio Actions
+document.getElementById("btn-x-save").addEventListener("click", async () => {
+  try {
+    await api("/api/studio/x/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXDraftForm()) });
+    await loadAll();
+    showToast("✅ 已保存 X 草稿并同步 daily_drafts.md");
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+});
+
+document.getElementById("btn-x-render").addEventListener("click", async () => {
+  const btn = document.getElementById("btn-x-render");
+  btn.disabled = true;
+  btn.textContent = "渲染中...";
+  try {
+    await api("/api/studio/x/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXDraftForm()) });
+    await loadAll();
+    showToast("✅ 已渲染最新 1200×675@2x X 数据卡片");
+  } catch (err) {
+    showToast(`⚠️ 渲染失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🎨 渲染卡片 PNG";
+  }
+});
+
 document.getElementById("btn-x-copy").addEventListener("click", async () => {
-  const text = state.drafts?.x?.drafts_md || "";
+  const text = document.getElementById("x-edit-main").value.trim() || state.drafts?.x?.drafts_md || "";
   if (!text) return showToast("暂无草稿可复制");
   await navigator.clipboard.writeText(text);
-  showToast("已复制 daily_drafts.md 到剪贴板");
+  showToast("✅ 已复制纯英文主贴到剪贴板");
 });
 
 document.getElementById("btn-x-check").addEventListener("click", async () => {
-  const md = state.drafts?.x?.drafts_md || "";
-  const match = md.match(/```text\n([\s\S]*?)\n```/);
-  const mainBody = match ? match[1] : md;
+  const mainBody = document.getElementById("x-edit-main").value.trim();
   const res = await api("/api/compliance/check", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -319,29 +430,171 @@ document.getElementById("btn-x-check").addEventListener("click", async () => {
   const el = document.getElementById("x-compliance-banner");
   el.classList.remove("hidden", "banner-ok", "banner-err");
   el.classList.add(res.passed ? "banner-ok" : "banner-err");
-  el.textContent = res.passed
-    ? "✅ 主贴文案通过 X 纯英文无标签合规校验！"
-    : `❌ 校验未通过：${res.errors.join("；")}`;
+  el.textContent = res.passed ? "✅ 主贴文案通过 X 纯英文无标签合规校验！" : `❌ 校验未通过：${res.errors.join("；")}`;
 });
 
 document.getElementById("btn-x-push").addEventListener("click", async () => {
-  const md = state.drafts?.x?.drafts_md || "";
-  if (!md) return showToast("暂无草稿可推送");
+  const body = document.getElementById("x-edit-main").value.trim() || state.drafts?.x?.drafts_md || "";
+  if (!body) return showToast("暂无草稿可推送");
+  const res = await api("/api/notify/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "[social-ops-agent] X 草稿推送", body, dry_run: false }),
+  });
+  showToast(res.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
+});
+
+document.getElementById("btn-x-mark").addEventListener("click", async () => {
+  const mainBody = document.getElementById("x-edit-main").value.trim();
+  const headline = document.getElementById("x-edit-headline").value.trim();
+  await api("/api/studio/mark-published", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "x", title: headline || mainBody.slice(0, 60), format_id: "main_post" }),
+  });
+  await loadAll();
+  showToast("✅ 已记录 X 发布并同步至 state.db 归因库");
+});
+
+// Xiaohongshu Studio Actions
+document.getElementById("btn-xhs-save").addEventListener("click", async () => {
+  await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXhsDraftForm()) });
+  await loadAll();
+  showToast("✅ 已保存小红书图文草稿");
+});
+
+document.getElementById("btn-xhs-render").addEventListener("click", async () => {
+  const btn = document.getElementById("btn-xhs-render");
+  btn.disabled = true;
+  btn.textContent = "生成卡片中...";
   try {
-    const res = await api("/api/notify/send", {
+    const res = await api("/api/studio/xiaohongshu/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "[social-ops-agent] X 今日草稿推送", body: md, dry_run: false }),
+      body: JSON.stringify(collectXhsDraftForm()),
     });
-    const ok = res.results?.some((r) => r.ok);
-    showToast(ok ? "✅ 已成功推送到飞书/Lark" : "⚠️ 未配置通道或推送失败，请去通知中心查看");
+    await loadAll();
+    showToast(`✅ 已渲染 ${res.count} 张 900×1200@2x 卡片`);
   } catch (err) {
-    showToast(`推送出错：${err.message}`);
+    showToast(`⚠️ 渲染失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🎨 一键生成卡片 PNG";
   }
+});
+
+document.getElementById("btn-xhs-check").addEventListener("click", async () => {
+  const f = collectXhsDraftForm();
+  const res = await api("/api/compliance/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "xiaohongshu", title: f.title, body: f.body, format_id: f.format_id }),
+  });
+  const el = document.getElementById("xhs-compliance-banner");
+  el.classList.remove("hidden", "banner-ok", "banner-err");
+  el.classList.add(res.passed ? "banner-ok" : "banner-err");
+  const warns = res.warnings?.length ? `（提示：${res.warnings.join("；")}）` : "";
+  el.textContent = res.passed ? `✅ 通过小红书黑话与冷却校验！${warns}` : `❌ 校验未通过：${res.errors.join("；")}${warns}`;
+});
+
+document.getElementById("btn-xhs-copy").addEventListener("click", async () => {
+  const f = collectXhsDraftForm();
+  const text = `${f.title}\n\n${f.body}\n\n${f.hashtags.join(" ")}`.trim();
+  await navigator.clipboard.writeText(text);
+  showToast("✅ 已复制小红书标题与正文");
+});
+
+document.getElementById("btn-xhs-push").addEventListener("click", async () => {
+  const f = collectXhsDraftForm();
+  const text = `【版式】${f.format_id}\n【标题】${f.title}\n\n${f.body}\n\n${f.hashtags.join(" ")}`;
+  const res = await api("/api/notify/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: `[social-ops-agent] 小红书图文就绪：${f.title}`, body: text, dry_run: false }),
+  });
+  showToast(res.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
+});
+
+document.getElementById("btn-xhs-mark").addEventListener("click", async () => {
+  const f = collectXhsDraftForm();
+  await api("/api/studio/mark-published", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "xiaohongshu", title: f.title, format_id: f.format_id }),
+  });
+  await loadAll();
+  showToast("✅ 已记录小红书发布并更新版式冷却状态");
+});
+
+// Douyin Studio Actions
+document.getElementById("btn-dy-new").addEventListener("click", async () => {
+  const res = await api("/api/studio/douyin/new-episode", { method: "POST" });
+  state.selectedEp = res.episode_id;
+  await loadAll();
+  showToast(`✅ 已新建期次 ${res.episode_id}`);
+});
+
+document.getElementById("btn-dy-save").addEventListener("click", async () => {
+  if (!state.selectedEp) return;
+  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(collectDouyinForm()),
+  });
+  await loadAll();
+  showToast(`✅ 已保存 ${state.selectedEp} 脚本`);
+});
+
+document.getElementById("btn-dy-render").addEventListener("click", async () => {
+  if (!state.selectedEp) return;
+  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(collectDouyinForm()),
+  });
+  const btn = document.getElementById("btn-dy-render");
+  const statusEl = document.getElementById("dy-render-status");
+  btn.disabled = true;
+  statusEl.classList.remove("hidden");
+  statusEl.textContent = "⏳ 正在启动 Edge-TTS 与 Remotion 渲染任务...";
+
+  const jobRes = await api("/api/studio/douyin/render", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ episode_id: state.selectedEp, voice: document.getElementById("dy-edit-voice").value }),
+  });
+
+  const poll = setInterval(async () => {
+    try {
+      const j = await api(`/api/jobs/${encodeURIComponent(jobRes.job_id)}`);
+      statusEl.textContent = `⏳ ${j.episode_id}：${j.step}`;
+      if (j.status === "done" || j.status === "error") {
+        clearInterval(poll);
+        btn.disabled = false;
+        if (j.status === "done") {
+          statusEl.className = "banner banner-ok";
+          statusEl.textContent = `✅ ${j.episode_id} 配音与 Remotion 成片渲染完成！`;
+          await loadAll();
+        } else {
+          statusEl.className = "banner banner-err";
+          statusEl.textContent = `❌ 渲染失败：${j.step}`;
+        }
+      }
+    } catch (err) {
+      clearInterval(poll);
+      btn.disabled = false;
+      statusEl.textContent = `⚠️ 状态轮询异常：${err.message}`;
+    }
+  }, 2000);
 });
 
 document.getElementById("btn-dy-check").addEventListener("click", async () => {
   if (!state.selectedEp) return;
+  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(collectDouyinForm()),
+  });
   const res = await api("/api/compliance/check", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -351,9 +604,37 @@ document.getElementById("btn-dy-check").addEventListener("click", async () => {
   el.classList.remove("hidden", "banner-ok", "banner-err");
   el.classList.add(res.passed ? "banner-ok" : "banner-err");
   const warns = res.warnings?.length ? `（提示：${res.warnings.join("；")}）` : "";
-  el.textContent = res.passed
-    ? `✅ ${state.selectedEp} 通过抖音禁词扫描！${warns}`
-    : `❌ 检测到风险词：${res.errors.join("；")}${warns}`;
+  el.textContent = res.passed ? `✅ ${state.selectedEp} 通过抖音禁词扫描！${warns}` : `❌ 检测到风险词：${res.errors.join("；")}${warns}`;
+});
+
+document.getElementById("btn-dy-copy").addEventListener("click", async () => {
+  const f = collectDouyinForm();
+  const text = `${f.title}\n\n` + f.beats.map((b) => `[${b.id}] ${b.narration}`).join("\n");
+  await navigator.clipboard.writeText(text);
+  showToast("✅ 已复制抖音标题与口播脚本");
+});
+
+document.getElementById("btn-dy-push").addEventListener("click", async () => {
+  const f = collectDouyinForm();
+  const body = `【期次】${state.selectedEp}\n【标题】${f.title}\n\n` + f.beats.map((b) => `[${b.id}] ${b.headline}: ${b.narration}`).join("\n");
+  const res = await api("/api/notify/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: `[social-ops-agent] 抖音成片脚本：${state.selectedEp}`, body, dry_run: false }),
+  });
+  showToast(res.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
+});
+
+document.getElementById("btn-dy-mark").addEventListener("click", async () => {
+  if (!state.selectedEp) return;
+  const f = collectDouyinForm();
+  await api("/api/studio/mark-published", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "douyin", external_id: state.selectedEp, title: f.title, format_id: "v3_short_video" }),
+  });
+  await loadAll();
+  showToast(`✅ 已记录 ${state.selectedEp} 至抖音归因库`);
 });
 
 // Hot-Topic Radar
@@ -789,6 +1070,25 @@ document.getElementById("btn-cr-import").addEventListener("click", async () => {
     showToast(task.compliance?.all_passed ? "✅ 三平台全部通过合规质检" : "⚠️ 已渲染结果，请查看红色拦截提示");
   } catch (err) {
     showToast(`解析失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-cr-dispatch-all").addEventListener("click", async () => {
+  if (!state.currentTask?.task_id) return;
+  try {
+    const res = await api("/api/router/dispatch-all", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: state.currentTask.task_id }),
+    });
+    if (res.dispatched?.douyin_episode) {
+      state.selectedEp = res.dispatched.douyin_episode;
+    }
+    await loadAll();
+    switchView("studio");
+    showToast(`🚀 已导入三平台审阅工坊（抖音新期次 ${res.dispatched?.douyin_episode || "-"}）`);
+  } catch (err) {
+    showToast(`⚠️ 导入失败：${err.message}`);
   }
 });
 
