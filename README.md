@@ -42,7 +42,7 @@ social-ops-agent/
 │   ├── accounts.example.yaml          # Public template (copy -> accounts.local.yaml)
 │   └── accounts.local.yaml            # Gitignored private account IDs & handles
 ├── core/
-│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | check-compliance | notify | check-secrets
+│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | check-compliance | notify | serve | check-secrets
 │   ├── state_db.py                    # Offline SQLite attribution & cooldown memory (runtime/state.db)
 │   ├── guardrails.py                  # Compliance, jargon ban & deduplication validator
 │   ├── notifier.py                    # Feishu / WeWork / Telegram / DingTalk push (TrendRadar-style)
@@ -54,6 +54,9 @@ social-ops-agent/
 │   └── douyin/                        # v3.0 strategy, policy.json, portable Python scripts, Remotion engine
 ├── skills/
 │   └── social-ops/SKILL.md            # Standard Agent Skill (local browser + official CLI first)
+├── web/
+│   ├── server.py                      # Zero-dependency local Web Operations Workbench & REST API
+│   └── static/                        # Dark/Light SaaS UI (Overview, Studio, Radar, Guardrails Lab, Settings)
 └── runtime/                           # 100% gitignored live analytics, state.db, drafts, TTS venv, rendered assets
 ```
 
@@ -76,7 +79,13 @@ npm ci
 npx tsc --noEmit
 ```
 
-### 3. Verify Environment & Privacy Hygiene
+### 3. Launch Web Operations Workbench (No-Code UI)
+```bash
+python3 core/agent_cli.py serve --host 127.0.0.1 --port 8787
+# Open http://127.0.0.1:8787 in your browser
+```
+
+### 4. Verify Environment & Privacy Hygiene
 ```bash
 python3 core/agent_cli.py ingest
 python3 core/agent_cli.py attribution

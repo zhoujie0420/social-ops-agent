@@ -1,0 +1,578 @@
+const state = {
+  view: "overview",
+  studio: "x",
+  attrPlat: "all",
+  radarMode: "ai",
+  radarQuery: "",
+  overview: null,
+  drafts: null,
+  hotTopics: null,
+  policies: null,
+  selectedEp: null,
+};
+
+const VIEW_TITLES = {
+  overview: "总览看板",
+  studio: "内容审阅与草稿中心",
+  radar: "实时热点雷达",
+  guardrails: "离线风控质检台",
+  settings: "策略配置与通知中心",
+};
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+// Theme
+function initTheme() {
+  const saved = localStorage.getItem("soa_theme") || "dark";
+  document.documentElement.setAttribute("data-theme", saved);
+}
+document.getElementById("btn-theme").addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("soa_theme", next);
+});
+
+// Navigation
+function switchView(view) {
+  state.view = view;
+  document.getElementById("view-title").textContent = VIEW_TITLES[view] || view;
+  document.querySelectorAll(".view-panel").forEach((el) => {
+    el.classList.toggle("hidden", el.id !== `view-${view}`);
+  });
+  document.querySelectorAll("#sidebar-nav .nav-item").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === view);
+  });
+}
+
+document.getElementById("sidebar-nav").addEventListener("click", (e) => {
+  const btn = e.target.closest(".nav-item");
+  if (btn) switchView(btn.dataset.view);
+});
+
+// Render Overview
+function renderOverview() {
+  const d = state.overview;
+  if (!d) return;
+
+  document.getElementById("demo-badge").classList.toggle("hidden", !d.demo_mode);
+  document.getElementById("live-badge").classList.toggle("hidden", d.demo_mode);
+
+  const xSnap = d.snapshots.x || {};
+  const xhs = d.xhs_latest || {};
+  const formats = d.attribution?.formats || [];
+  const dyFmt = formats.find((f) => f.platform === "douyin" && f.format_id === "v3_short_video") || formats.find((f) => f.platform === "douyin") || {};
+
+  document.getElementById("kpi-grid").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">已追踪内容单元</div>
+      <div class="kpi-value">${d.total_items}</div>
+      <div class="kpi-sub">X + 小红书 + 抖音统一归因库</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">小红书近 7 天曝光 / CTR</div>
+      <div class="kpi-value">${xhs.impressions_7d || 0}</div>
+      <div class="kpi-sub">浏览 ${xhs.views_7d || 0} · 封面点击率 ${esc(xhs.cover_ctr_7d || "-")}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">抖音最高单条播放</div>
+      <div class="kpi-value">${dyFmt.max_views || 0}</div>
+      <div class="kpi-sub">v3 均播 ${dyFmt.avg_views || 0} · 均藏 ${dyFmt.avg_saves || 0}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">X 蓝V 账号健康状态</div>
+      <div class="kpi-value">${xSnap.followers ?? "-"} 粉</div>
+      <div class="kpi-sub">${esc((xSnap.health_status || "Read-Only").slice(0, 46))}</div>
+    </div>
+  `;
+
+  renderAttributionChart();
+
+  const cd = d.attribution?.active_cooldowns?.xiaohongshu || {};
+  const doc = d.doctor || {};
+  document.getElementById("platform-safety-cards").innerHTML = `
+    <div class="safety-item">
+      <div class="safety-top">
+        <span>X (Twitter)</span>
+        <span class="badge badge-ok">${esc(d.policies?.x?.write_mode || "readonly_draft")}</span>
+      </div>
+      <div class="safety-desc">浏览器严格零写入；触发 /account/access 自动熔断并输出手机草稿包。</div>
+    </div>
+    <div class="safety-item">
+      <div class="safety-top">
+        <span>小红书 (Xiaohongshu)</span>
+        <span class="badge badge-info">${esc(d.policies?.xiaohongshu?.write_mode || "browser_publish")}</span>
+      </div>
+      <div class="safety-desc">
+        近期冷却版式：<code>${esc((cd.last_2_formats || []).join(", ") || "无")}</code> ·
+        信息图封禁：<strong>${cd.light_infographic_blocked ? "是 (1/5 上限)" : "否"}</strong>
+      </div>
+    </div>
+    <div class="safety-item">
+      <div class="safety-top">
+        <span>抖音 (Douyin)</span>
+        <span class="badge badge-ok">${esc(d.policies?.douyin?.write_mode || "cli_publish")}</span>
+      </div>
+      <div class="safety-desc">
+        Edge-TTS：${doc.douyin_venv ? "✅" : "❌"} · Remotion：${doc.remotion ? "✅" : "❌"} · ffprobe：${doc.ffprobe ? "✅" : "❌"}
+      </div>
+    </div>
+  `;
+
+  const tbody = document.getElementById("top-items-body");
+  const rows = d.top_items || [];
+  tbody.innerHTML = rows.length
+    ? rows.slice(0, 10).map((r) => `
+        <tr>
+          <td><span class="badge">${esc(r.platform)}</span></td>
+          <td>${esc((r.title || r.external_id || "").slice(0, 46))}</td>
+          <td><code>${esc(r.format_id || "-")}</code></td>
+          <td><strong>${r.views}</strong></td>
+          <td>${r.likes}</td>
+          <td>${r.comments}</td>
+          <td>${r.saves}</td>
+        </tr>
+      `).join("")
+    : `<tr><td colspan="7" class="text-muted">暂无数据，点击右上角「同步三平台数据」。</td></tr>`;
+}
+
+function renderAttributionChart() {
+  const allFormats = state.overview?.attribution?.formats || [];
+  const filtered = state.attrPlat === "all" ? allFormats : allFormats.filter((f) => f.platform === state.attrPlat);
+  const maxVal = Math.max(1, ...filtered.map((f) => Number(f.avg_views) || 0));
+
+  document.getElementById("attribution-chart").innerHTML = filtered.length
+    ? filtered.map((f) => {
+        const pct = Math.max(4, Math.round(((Number(f.avg_views) || 0) / maxVal) * 100));
+        return `
+          <div class="bar-row">
+            <div class="bar-label" title="${esc(f.platform)} / ${esc(f.format_id)}">
+              <span class="badge">${esc(f.platform)}</span>
+              <strong>${esc(f.format_id)}</strong>
+              <span class="text-muted">(n=${f.item_count})</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+            <div class="bar-val">${f.avg_views} <span class="text-muted">/ ${f.max_views}</span></div>
+          </div>
+        `;
+      }).join("")
+    : `<div class="empty-state">当前筛选下暂无归因数据</div>`;
+}
+
+document.getElementById("attr-filter-pills").addEventListener("click", (e) => {
+  const pill = e.target.closest(".pill");
+  if (!pill) return;
+  state.attrPlat = pill.dataset.plat;
+  document.querySelectorAll("#attr-filter-pills .pill").forEach((p) => p.classList.toggle("active", p === pill));
+  renderAttributionChart();
+});
+
+// Studio & Drafts
+document.getElementById("studio-tabs").addEventListener("click", (e) => {
+  const tab = e.target.closest(".subtab");
+  if (!tab) return;
+  state.studio = tab.dataset.studio;
+  document.querySelectorAll("#studio-tabs .subtab").forEach((t) => t.classList.toggle("active", t === tab));
+  document.querySelectorAll(".studio-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `studio-${state.studio}`));
+});
+
+function renderDrafts() {
+  const d = state.drafts;
+  if (!d) return;
+
+  // X
+  const xImg = document.getElementById("x-card-img");
+  const xEmpty = document.getElementById("x-card-empty");
+  if (d.x.card_url) {
+    xImg.src = `${d.x.card_url}?t=${Date.now()}`;
+    xImg.classList.remove("hidden");
+    xEmpty.classList.add("hidden");
+  } else {
+    xImg.classList.add("hidden");
+    xEmpty.classList.remove("hidden");
+  }
+  document.getElementById("x-drafts-pre").textContent = d.x.drafts_md || "暂无 daily_drafts.md 草稿";
+
+  // Xiaohongshu
+  const cd = d.xiaohongshu.cooldowns || {};
+  document.getElementById("xhs-cooldown-banner").innerHTML =
+    `<strong>当前版式冷却保护：</strong>最近 2 篇禁复用的版式为 <code>${esc((cd.last_2_formats || []).join(" / ") || "无")}</code>；信息图上限(1/5)：<strong>${cd.light_infographic_blocked ? "冷却中" : "可用"}</strong>；7天内使用过「把XX发给ai」：<strong>${cd.ba_pattern_used_last_7d ? "是" : "否"}</strong>。`;
+
+  const cards = d.xiaohongshu.card_urls || [];
+  document.getElementById("xhs-gallery").innerHTML = cards.length
+    ? cards.map((u) => `
+        <div class="gallery-card">
+          <img src="${u}?t=${Date.now()}" alt="${esc(u)}" />
+          <div class="gallery-cap">${esc(u.split("/").pop())}</div>
+        </div>
+      `).join("")
+    : `<div class="empty-state">暂无 card_*.png 预览图</div>`;
+
+  const notes = d.xiaohongshu.notes || [];
+  document.getElementById("xhs-notes-body").innerHTML = notes.map((n) => `
+    <tr>
+      <td>${esc(n.title)}</td>
+      <td><code>${esc(n.format_id || "-")}</code></td>
+      <td>${esc(n.published_at || "-")}</td>
+      <td>${esc(n.status || "-")}</td>
+      <td><strong>${n.views ?? 0}</strong></td>
+      <td>${n.likes ?? 0} / ${n.comments ?? 0} / ${n.saves ?? 0}</td>
+    </tr>
+  `).join("");
+
+  // Douyin
+  const eps = d.douyin.episodes || [];
+  const sel = document.getElementById("douyin-ep-select");
+  sel.innerHTML = eps.map((ep) => `<option value="${esc(ep.id)}">${esc(ep.id)} · ${esc((ep.title || "").slice(0, 26))}</option>`).join("");
+  if (eps.length) {
+    if (!state.selectedEp || !eps.some((e) => e.id === state.selectedEp)) {
+      state.selectedEp = eps[0].id;
+    }
+    sel.value = state.selectedEp;
+    renderDouyinEpisode(state.selectedEp);
+  }
+}
+
+function renderDouyinEpisode(epId) {
+  const ep = (state.drafts?.douyin?.episodes || []).find((e) => e.id === epId);
+  if (!ep) return;
+  const videoEl = document.getElementById("dy-video-player");
+  const videoEmpty = document.getElementById("dy-video-empty");
+  if (ep.video_url) {
+    videoEl.src = ep.video_url;
+    videoEl.classList.remove("hidden");
+    videoEmpty.classList.add("hidden");
+  } else {
+    videoEl.removeAttribute("src");
+    videoEl.classList.add("hidden");
+    videoEmpty.classList.remove("hidden");
+  }
+
+  const cov = document.getElementById("dy-cover-img");
+  cov.src = ep.cover_url || "";
+  cov.classList.toggle("hidden", !ep.cover_url);
+
+  const prev = document.getElementById("dy-preview-img");
+  prev.src = ep.preview_url || "";
+  prev.classList.toggle("hidden", !ep.preview_url);
+
+  document.getElementById("dy-ep-title").textContent = ep.title || ep.id;
+  document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b) => `
+    <div class="beat-item">
+      <div class="beat-head">
+        <span>幕 ${esc(b.id)} · ${esc(b.headline || b.section || "")}</span>
+        <span class="badge">${esc(b.layout || "scene")}</span>
+      </div>
+      <div class="beat-text">${esc(b.narration || b.subtitle || "")}</div>
+    </div>
+  `).join("") || `<div class="empty-state">无分镜数据</div>`;
+}
+
+document.getElementById("douyin-ep-select").addEventListener("change", (e) => {
+  state.selectedEp = e.target.value;
+  renderDouyinEpisode(state.selectedEp);
+});
+
+document.getElementById("btn-x-copy").addEventListener("click", async () => {
+  const text = state.drafts?.x?.drafts_md || "";
+  if (!text) return showToast("暂无草稿可复制");
+  await navigator.clipboard.writeText(text);
+  showToast("已复制 daily_drafts.md 到剪贴板");
+});
+
+document.getElementById("btn-x-check").addEventListener("click", async () => {
+  const md = state.drafts?.x?.drafts_md || "";
+  const match = md.match(/```text\n([\s\S]*?)\n```/);
+  const mainBody = match ? match[1] : md;
+  const res = await api("/api/compliance/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "x", body: mainBody }),
+  });
+  const el = document.getElementById("x-compliance-banner");
+  el.classList.remove("hidden", "banner-ok", "banner-err");
+  el.classList.add(res.passed ? "banner-ok" : "banner-err");
+  el.textContent = res.passed
+    ? "✅ 主贴文案通过 X 纯英文无标签合规校验！"
+    : `❌ 校验未通过：${res.errors.join("；")}`;
+});
+
+document.getElementById("btn-x-push").addEventListener("click", async () => {
+  const md = state.drafts?.x?.drafts_md || "";
+  if (!md) return showToast("暂无草稿可推送");
+  try {
+    const res = await api("/api/notify/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "[social-ops-agent] X 今日草稿推送", body: md, dry_run: false }),
+    });
+    const ok = res.results?.some((r) => r.ok);
+    showToast(ok ? "✅ 已成功推送到飞书/Lark" : "⚠️ 未配置通道或推送失败，请去通知中心查看");
+  } catch (err) {
+    showToast(`推送出错：${err.message}`);
+  }
+});
+
+document.getElementById("btn-dy-check").addEventListener("click", async () => {
+  if (!state.selectedEp) return;
+  const res = await api("/api/compliance/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "douyin", episode_path: state.selectedEp }),
+  });
+  const el = document.getElementById("dy-compliance-banner");
+  el.classList.remove("hidden", "banner-ok", "banner-err");
+  el.classList.add(res.passed ? "banner-ok" : "banner-err");
+  const warns = res.warnings?.length ? `（提示：${res.warnings.join("；")}）` : "";
+  el.textContent = res.passed
+    ? `✅ ${state.selectedEp} 通过抖音禁词扫描！${warns}`
+    : `❌ 检测到风险词：${res.errors.join("；")}${warns}`;
+});
+
+// Hot-Topic Radar
+function renderHotTopics() {
+  const d = state.hotTopics;
+  if (!d) return;
+  document.getElementById("radar-meta").textContent = `最近抓取：${d.fetched_at || "未抓取"} · 总抓取 ${d.total_fetched || 0} 条 · AI 高关联 ${(d.ai_tech_hot_topics || []).length} 条`;
+  const list = state.radarMode === "ai" ? (d.ai_tech_hot_topics || []) : (d.mass_general_top_hot || []);
+  const q = state.radarQuery.trim().toLowerCase();
+  const filtered = q ? list.filter((it) => `${it.title} ${(it.matched_keywords || []).join(" ")}`.toLowerCase().includes(q)) : list;
+
+  document.getElementById("radar-list").innerHTML = filtered.length
+    ? filtered.map((it) => `
+        <div class="radar-row">
+          <div><span class="badge">${esc(it.source)} #${it.rank}</span></div>
+          <div>
+            <strong>${esc(it.title)}</strong>
+            ${it.matched_keywords?.length ? `<span class="text-muted"> · 关键词: ${esc(it.matched_keywords.join(", "))}</span>` : ""}
+          </div>
+          <div class="radar-score">
+            ${it.ai_score ? `AI分 ${it.ai_score}` : `热度 ${it.hot_value || "-"}`}
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty-state">暂无匹配热榜条目</div>`;
+}
+
+document.getElementById("radar-mode-pills").addEventListener("click", (e) => {
+  const p = e.target.closest(".pill");
+  if (!p) return;
+  state.radarMode = p.dataset.mode;
+  document.querySelectorAll("#radar-mode-pills .pill").forEach((x) => x.classList.toggle("active", x === p));
+  renderHotTopics();
+});
+
+document.getElementById("radar-search").addEventListener("input", (e) => {
+  state.radarQuery = e.target.value;
+  renderHotTopics();
+});
+
+document.getElementById("btn-radar-refresh").addEventListener("click", async () => {
+  const btn = document.getElementById("btn-radar-refresh");
+  btn.disabled = true;
+  btn.textContent = "抓取中...";
+  try {
+    const res = await api("/api/hot-topics/refresh", { method: "POST" });
+    state.hotTopics = res.data;
+    renderHotTopics();
+    showToast("✅ 全网热榜已刷新");
+  } catch (err) {
+    showToast(`刷新失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ 立即刷新热榜";
+  }
+});
+
+// Guardrails Lab
+document.querySelectorAll(".demo-preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const p = btn.dataset.preset;
+    if (p === "xhs-bad") {
+      document.getElementById("gl-platform").value = "xiaohongshu";
+      document.getElementById("gl-format").value = "light_infographic";
+      document.getElementById("gl-title").value = "55收藏！我把出片写成Skill和MCP！";
+      document.getElementById("gl-body").value = "本质上来说这是保姆级教程。";
+      document.getElementById("gl-handle").value = "";
+      document.getElementById("gl-is-reply").checked = false;
+    } else if (p === "dy-bad") {
+      document.getElementById("gl-platform").value = "douyin";
+      document.getElementById("gl-format").value = "v3_short_video";
+      document.getElementById("gl-title").value = "9.9元源码！去小红书加微信评论区扣1领资料";
+      document.getElementById("gl-body").value = "你觉得呢？欢迎评论区聊聊。";
+      document.getElementById("gl-handle").value = "";
+    } else {
+      document.getElementById("gl-platform").value = "x";
+      document.getElementById("gl-format").value = "";
+      document.getElementById("gl-title").value = "";
+      document.getElementById("gl-body").value = "real yields above 3% make high-beta leverage fragile into wednesday's print.";
+      document.getElementById("gl-handle").value = "@oxgeek";
+      document.getElementById("gl-is-reply").checked = false;
+    }
+  });
+});
+
+document.getElementById("btn-gl-run").addEventListener("click", async () => {
+  const payload = {
+    platform: document.getElementById("gl-platform").value,
+    format_id: document.getElementById("gl-format").value.trim(),
+    title: document.getElementById("gl-title").value.trim(),
+    body: document.getElementById("gl-body").value.trim(),
+    target_handle: document.getElementById("gl-handle").value.trim(),
+    is_reply: document.getElementById("gl-is-reply").checked,
+  };
+  const res = await api("/api/compliance/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const box = document.getElementById("gl-result");
+  box.classList.remove("hidden", "banner-ok", "banner-err");
+  box.classList.add(res.passed ? "banner-ok" : "banner-err");
+  const lines = [];
+  lines.push(res.passed ? "✅ 质检通过 (PASS)" : "❌ 质检未通过 (BLOCKED)");
+  (res.errors || []).forEach((e) => lines.push(`• 错误: ${e}`));
+  (res.warnings || []).forEach((w) => lines.push(`• 提示: ${w}`));
+  box.innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
+});
+
+// Policies & Notifications
+function renderPolicyForm() {
+  const plat = document.getElementById("pol-platform").value;
+  const pol = state.policies?.[plat];
+  if (!pol) return;
+  document.getElementById("pol-banned-phrases").value = (pol.banned_phrases || []).join("\n");
+  const extraLabel = document.getElementById("pol-extra-label");
+  const extraArea = document.getElementById("pol-extra-list");
+  if (plat === "xiaohongshu") {
+    extraLabel.textContent = "禁用的开发黑话 (banned_jargon)";
+    extraArea.value = (pol.banned_jargon || []).join("\n");
+    extraArea.disabled = false;
+  } else if (plat === "x") {
+    extraLabel.textContent = "禁回复机器人大号 (banned_reply_accounts)";
+    extraArea.value = (pol.banned_reply_accounts || []).join("\n");
+    extraArea.disabled = false;
+  } else {
+    extraLabel.textContent = "官方强制扶持话题 (required_hashtags)";
+    extraArea.value = (pol.required_hashtags || []).join("\n");
+    extraArea.disabled = false;
+  }
+  document.getElementById("pol-max-posts").value = pol.max_daily_posts ?? 1;
+  document.getElementById("pol-cooldown").value = pol.format_cooldown_window ?? 0;
+  document.getElementById("pol-mode-label").textContent = `执行模式：${pol.write_mode}`;
+}
+
+document.getElementById("pol-platform").addEventListener("change", renderPolicyForm);
+
+document.getElementById("btn-pol-save").addEventListener("click", async () => {
+  const plat = document.getElementById("pol-platform").value;
+  const cur = structuredClone(state.policies[plat]);
+  const splitLines = (id) => document.getElementById(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
+  cur.banned_phrases = splitLines("pol-banned-phrases");
+  if (plat === "xiaohongshu") cur.banned_jargon = splitLines("pol-extra-list");
+  else if (plat === "x") cur.banned_reply_accounts = splitLines("pol-extra-list");
+  else cur.required_hashtags = splitLines("pol-extra-list");
+  cur.max_daily_posts = Number(document.getElementById("pol-max-posts").value || 0);
+  cur.format_cooldown_window = Number(document.getElementById("pol-cooldown").value || 0);
+
+  const res = await api(`/api/policies/${plat}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(cur),
+  });
+  state.policies[plat] = res.policy;
+  showToast(`✅ 已保存 ${plat} 策略至 policy.json`);
+});
+
+function renderNotifyStatus(status) {
+  const ch = status.channels || {};
+  const list = [
+    ["Feishu / Lark", ch.feishu],
+    ["企业微信 WeWork", ch.wework],
+    ["Telegram Bot", ch.telegram],
+    ["钉钉 DingTalk", ch.dingtalk],
+  ];
+  document.getElementById("notify-channels").innerHTML = list.map(([label, info]) => `
+    <div class="channel-card">
+      <div class="safety-top">
+        <span>${label}</span>
+        <span class="badge ${info?.configured ? "badge-ok" : "badge-warn"}">${info?.configured ? `已配置 (${info.count})` : "未配置"}</span>
+      </div>
+      <div class="safety-desc">
+        ${info?.masked?.length ? `脱敏尾号：<code>${esc(info.masked.join(", "))}</code>` : "请在 accounts.local.yaml 或环境变量配置"}
+      </div>
+    </div>
+  `).join("");
+}
+
+async function sendTestNotification(dryRun) {
+  const res = await api("/api/notify/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: document.getElementById("not-title").value.trim(),
+      body: document.getElementById("not-body").value.trim(),
+      dry_run: dryRun,
+    }),
+  });
+  const pre = document.getElementById("not-output");
+  pre.classList.remove("hidden");
+  pre.textContent = JSON.stringify(res, null, 2);
+  showToast(dryRun ? "Dry-Run 预览已生成" : "推送请求已发出");
+}
+
+document.getElementById("btn-not-dry").addEventListener("click", () => sendTestNotification(true));
+document.getElementById("btn-not-send").addEventListener("click", () => sendTestNotification(false));
+
+// Sync button
+document.getElementById("btn-sync").addEventListener("click", async () => {
+  await api("/api/sync", { method: "POST" });
+  await loadAll();
+  showToast("✅ 已从 runtime/ 同步最新数据到 state.db");
+});
+
+async function loadAll() {
+  const [overview, drafts, hotTopics, policies, notifyStatus] = await Promise.all([
+    api("/api/overview"),
+    api("/api/drafts"),
+    api("/api/hot-topics"),
+    api("/api/policies"),
+    api("/api/notify/status"),
+  ]);
+  state.overview = overview;
+  state.drafts = drafts;
+  state.hotTopics = hotTopics;
+  state.policies = policies;
+
+  renderOverview();
+  renderDrafts();
+  renderHotTopics();
+  renderPolicyForm();
+  renderNotifyStatus(notifyStatus);
+}
+
+initTheme();
+loadAll().catch((err) => showToast(`加载失败：${err.message}`));

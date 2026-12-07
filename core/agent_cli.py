@@ -329,6 +329,13 @@ def cmd_notify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    from web.server import run_server
+
+    run_server(host=args.host, port=args.port)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent_cli.py",
@@ -364,6 +371,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_not.add_argument("--dry-run", action="store_true")
     p_not.add_argument("--json", action="store_true")
 
+    p_srv = sub.add_parser("serve", help="Launch the local Web Operations Workbench UI and REST API.")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8787)
+
     return parser
 
 
@@ -378,6 +389,7 @@ def main() -> int:
         "attribution": cmd_attribution,
         "check-compliance": cmd_check_compliance,
         "notify": cmd_notify,
+        "serve": cmd_serve,
     }
     return handlers[args.command](args)
 

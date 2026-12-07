@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Social Ops Agent · 跨平台运营工作台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">SO</div>
+        <div>
+          <div class="brand-name">Social Ops Agent</div>
+          <div class="brand-sub">Multi-Platform Workbench</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="sidebar-nav">
+        <button class="nav-item active" data-view="overview">
+          <span class="nav-dot"></span>总览看板
+        </button>
+        <button class="nav-item" data-view="studio">
+          <span class="nav-dot"></span>内容审阅与草稿
+        </button>
+        <button class="nav-item" data-view="radar">
+          <span class="nav-dot"></span>实时热点雷达
+        </button>
+        <button class="nav-item" data-view="guardrails">
+          <span class="nav-dot"></span>离线风控质检台
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="nav-dot"></span>策略与通知中心
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="health-pill" id="sidebar-health">
+          <span class="pulse-dot"></span>
+          <span>Offline Brain 就绪</span>
+        </div>
+        <div class="mode-note">
+          执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="view-title" class="view-title">总览看板</h1>
+          <span id="demo-badge" class="badge badge-warn hidden">Demo 演示模式（runtime 为空）</span>
+          <span id="live-badge" class="badge badge-ok">本地实时运行态</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-sync" class="btn btn-secondary">↻ 同步三平台数据</button>
+          <button id="btn-theme" class="btn btn-ghost" title="切换明暗主题">◐ 切换主题</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- VIEW 1: OVERVIEW -->
+        <section id="view-overview" class="view-panel">
+          <div class="kpi-grid" id="kpi-grid"></div>
+
+          <div class="grid-2-1">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">版式 / 策略归因胜率对比（按均播排序）</h2>
+                  <p class="card-sub">来自 SQLite 统一状态库（runtime/state.db），直接指导下一篇优先复用高转化版式</p>
+                </div>
+                <div class="pill-group" id="attr-filter-pills">
+                  <button class="pill active" data-plat="all">全部</button>
+                  <button class="pill" data-plat="xiaohongshu">小红书</button>
+                  <button class="pill" data-plat="douyin">抖音</button>
+                  <button class="pill" data-plat="x">X</button>
+                </div>
+              </div>
+              <div id="attribution-chart" class="bar-chart"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">平台安全模式与冷却状态</h2>
+                  <p class="card-sub">实时风控门控与本地环境体检</p>
+                </div>
+              </div>
+              <div id="platform-safety-cards" class="stack-list"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">高表现历史内容榜（Top 10）</h2>
+                <p class="card-sub">跨 X / 小红书 / 抖音统一聚合指标</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>平台</th>
+                    <th>标题 / 标识</th>
+                    <th>版式 / 策略</th>
+                    <th>浏览 / 播放</th>
+                    <th>点赞</th>
+                    <th>评论</th>
+                    <th>收藏</th>
+                  </tr>
+                </thead>
+                <tbody id="top-items-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: STUDIO & DRAFTS -->
+        <section id="view-studio" class="view-panel hidden">
+          <div class="subtabs" id="studio-tabs">
+            <button class="subtab active" data-studio="x">X 英文草稿包</button>
+            <button class="subtab" data-studio="xiaohongshu">小红书图文预览</button>
+            <button class="subtab" data-studio="douyin">抖音短视频成片</button>
+          </div>
+
+          <!-- X Studio -->
+          <div id="studio-x" class="studio-pane">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">X（零写入雷达 + 草稿模式）</h2>
+                  <p class="card-sub">本地生成暗黑风宏观数据卡 + 纯英文草稿，手机端 30 秒复制发布，彻底规避封控</p>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-x-copy" class="btn btn-secondary">📋 复制全部草稿</button>
+                  <button id="btn-x-check" class="btn btn-secondary">🛡️ 合规预检</button>
+                  <button id="btn-x-push" class="btn btn-primary">📲 推送到飞书/Lark</button>
+                </div>
+              </div>
+              <div id="x-compliance-banner" class="banner hidden"></div>
+              <div class="grid-studio-x">
+                <div class="media-box">
+                  <div class="media-label">今日数据卡片预览（1200×675@2x）</div>
+                  <img id="x-card-img" class="card-img-x" alt="X Data Card Preview" />
+                  <div id="x-card-empty" class="empty-state hidden">暂无渲染卡片 x_card.png</div>
+                </div>
+                <div class="draft-box">
+                  <div class="media-label">daily_drafts.md 原文</div>
+                  <pre id="x-drafts-pre" class="code-pre"></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- XHS Studio -->
+          <div id="studio-xiaohongshu" class="studio-pane hidden">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">小红书图文工坊（5 版式生活化轮换）</h2>
+                  <p class="card-sub">900×1200@2x 卡片实时预览 · 自动展示当前冷却禁忌防止重复模板</p>
+                </div>
+              </div>
+              <div id="xhs-cooldown-banner" class="banner banner-info"></div>
+              <div id="xhs-gallery" class="gallery-grid"></div>
+              <div class="table-wrap mt-16">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>笔记标题</th>
+                      <th>版式 (format_id)</th>
+                      <th>发布时间</th>
+                      <th>状态</th>
+                      <th>浏览</th>
+                      <th>赞 / 评 / 藏</th>
+                    </tr>
+                  </thead>
+                  <tbody id="xhs-notes-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Douyin Studio -->
+          <div id="studio-douyin" class="studio-pane hidden">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">抖音 Remotion 短视频工坊（1080×1920 30fps）</h2>
+                  <p class="card-sub">切换历史/最新期次，直接在线播放成片、检查封面帧与逐幕口播，并运行禁词扫描</p>
+                </div>
+                <div class="btn-row">
+                  <select id="douyin-ep-select" class="select-input"></select>
+                  <button id="btn-dy-check" class="btn btn-primary">🛡️ 扫描本期禁词</button>
+                </div>
+              </div>
+              <div id="dy-compliance-banner" class="banner hidden"></div>
+              <div class="grid-studio-dy">
+                <div class="dy-player-col">
+                  <div class="media-label">成片在线播放（MP4 Range 流）</div>
+                  <video id="dy-video-player" class="dy-video" controls preload="metadata"></video>
+                  <div id="dy-video-empty" class="empty-state hidden">本期暂未渲染 MP4 成片</div>
+                  <div class="dy-stills">
+                    <div>
+                      <div class="media-label">封面帧</div>
+                      <img id="dy-cover-img" class="still-img" alt="Douyin Cover" />
+                    </div>
+                    <div>
+                      <div class="media-label">动效预览帧</div>
+                      <img id="dy-preview-img" class="still-img" alt="Douyin Preview" />
+                    </div>
+                  </div>
+                </div>
+                <div class="dy-beats-col">
+                  <div class="media-label">发布标题与分镜口播拆解</div>
+                  <div id="dy-ep-title" class="ep-title-box"></div>
+                  <div id="dy-beats-list" class="beats-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: HOT-TOPIC RADAR -->
+        <section id="view-radar" class="view-panel hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">全网大众热榜雷达（抖音 + 头条 + 百度）</h2>
+                <p class="card-sub" id="radar-meta">加载中...</p>
+              </div>
+              <div class="btn-row">
+                <input id="radar-search" class="text-input" type="search" placeholder="搜索关键词（如 AI、手机、机器人）..." />
+                <div class="pill-group" id="radar-mode-pills">
+                  <button class="pill active" data-mode="ai">AI / 科技高关联</button>
+                  <button class="pill" data-mode="general">全网大众热榜</button>
+                </div>
+                <button id="btn-radar-refresh" class="btn btn-primary">↻ 立即刷新热榜</button>
+              </div>
+            </div>
+            <div id="radar-list" class="radar-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: GUARDRAILS LAB -->
+        <section id="view-guardrails" class="view-panel hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">离线风控质检台 (Guardrails Lab)</h2>
+                <p class="card-sub">发文或保存草稿前用代码硬校验：拦截黑话、引流违禁词、标签/外链禁忌与冷却冲突</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-secondary demo-preset" data-preset="xhs-bad">测试：小红书黑话</button>
+                <button class="btn btn-secondary demo-preset" data-preset="dy-bad">测试：抖音引流词</button>
+                <button class="btn btn-secondary demo-preset" data-preset="x-good">测试：X 合规英文</button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-field">
+                <label>目标平台</label>
+                <select id="gl-platform" class="select-input">
+                  <option value="xiaohongshu">小红书 (Xiaohongshu)</option>
+                  <option value="x">X (Twitter)</option>
+                  <option value="douyin">抖音 (Douyin)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>版式 ID（可选，如 life_comic / community_chat）</label>
+                <input id="gl-format" class="text-input" type="text" placeholder="life_comic" />
+              </div>
+              <div class="form-field">
+                <label>标题 / 主贴 Hook（小红书 ≤20 字）</label>
+                <input id="gl-title" class="text-input" type="text" placeholder="输入标题或主题..." />
+              </div>
+              <div class="form-field">
+                <label>回复对象 Handle（X 回复检查可选）</label>
+                <input id="gl-handle" class="text-input" type="text" placeholder="@oxgeek" />
+              </div>
+              <div class="form-field form-span-2">
+                <label>正文 / 文案内容</label>
+                <textarea id="gl-body" class="textarea-input" rows="5" placeholder="粘贴需要质检的英文推文、小红书正文或抖音口播文案..."></textarea>
+              </div>
+            </div>
+            <div class="form-actions">
+              <label class="checkbox-inline">
+                <input id="gl-is-reply" type="checkbox" /> 这是一条 X 回复（允许携带语境链接）
+              </label>
+              <button id="btn-gl-run" class="btn btn-primary">▶ 运行合规检查</button>
+            </div>
+            <div id="gl-result" class="banner hidden mt-16"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: POLICIES & NOTIFICATIONS -->
+        <section id="view-settings" class="view-panel hidden">
+          <div class="grid-2-eq">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">平台风控策略编辑器 (policy.json)</h2>
+                  <p class="card-sub">改规则不用改代码，保存即同步至离线质检引擎</p>
+                </div>
+                <select id="pol-platform" class="select-input">
+                  <option value="x">X (platforms/x/policy.json)</option>
+                  <option value="xiaohongshu">小红书 (platforms/xiaohongshu/policy.json)</option>
+                  <option value="douyin">抖音 (platforms/douyin/policy.json)</option>
+                </select>
+              </div>
+              <div class="form-stack">
+                <div class="form-field">
+                  <label>禁用词 / 套话清单（每行一个）</label>
+                  <textarea id="pol-banned-phrases" class="textarea-input" rows="6"></textarea>
+                </div>
+                <div class="form-field" id="pol-extra-wrap">
+                  <label id="pol-extra-label">技术黑话 / 禁用大号（每行一个）</label>
+                  <textarea id="pol-extra-list" class="textarea-input" rows="4"></textarea>
+                </div>
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label>每日最多主贴数</label>
+                    <input id="pol-max-posts" class="text-input" type="number" min="0" />
+                  </div>
+                  <div class="form-field">
+                    <label>冷却窗口（连续篇数）</label>
+                    <input id="pol-cooldown" class="text-input" type="number" min="0" />
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <span id="pol-mode-label" class="text-muted"></span>
+                  <button id="btn-pol-save" class="btn btn-primary">💾 保存策略</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">多渠道推送中心（安全脱敏展示）</h2>
+                  <p class="card-sub">接口绝不暴露真实 Webhook 与 Token，密钥配置在 gitignored 的 accounts.local.yaml 或环境变量</p>
+                </div>
+              </div>
+              <div id="notify-channels" class="channel-grid"></div>
+
+              <div class="divider"></div>
+
+              <div class="form-stack">
+                <div class="form-field">
+                  <label>测试通知标题</label>
+                  <input id="not-title" class="text-input" type="text" value="[social-ops-agent] 工作台测试推送" />
+                </div>
+                <div class="form-field">
+                  <label>测试通知正文</label>
+                  <textarea id="not-body" class="textarea-input" rows="3">这是一条来自本地 Web 运营工作台的测试消息。</textarea>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-not-dry" class="btn btn-secondary">Dry-Run 预览</button>
+                  <button id="btn-not-send" class="btn btn-primary">📲 发送真实测试推送</button>
+                </div>
+                <pre id="not-output" class="code-pre hidden"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

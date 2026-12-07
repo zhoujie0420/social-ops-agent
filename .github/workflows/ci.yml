@@ -25,7 +25,7 @@ jobs:
           cache-dependency-path: platforms/douyin/video-engine/package-lock.json
 
       - name: Syntax check Python scripts
-        run: python3 -m py_compile core/*.py platforms/douyin/scripts/*.py
+        run: python3 -m py_compile core/*.py web/*.py platforms/douyin/scripts/*.py
 
       - name: Validate JSON schemas, policies, and sidecar examples
         run: |
