@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, state_db  # noqa: E402
+from core import guardrails, notifier, router, state_db  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -361,6 +361,10 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, {p: guardrails.load_policy(p) for p in ALLOWED_PLATFORMS})
         elif path == "/api/notify/status":
             self._send_json(200, _get_notify_status_payload())
+        elif path == "/api/llm/status":
+            self._send_json(200, router.get_llm_status())
+        elif path == "/api/tasks":
+            self._send_json(200, {"tasks": router.list_tasks(limit=15)})
         else:
             self._send_json(404, {"error": f"Unknown endpoint: {path}"})
 
@@ -424,12 +428,85 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "results": safe_results,
                 },
             )
+        elif path == "/api/router/brief":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                task = router.build_multiplatform_brief(
+                    topic=str(body.get("topic") or ""),
+                    angle=str(body.get("angle") or ""),
+                    platforms=body.get("platforms") or ["x", "xiaohongshu", "douyin"],
+                )
+                self._send_json(200, task)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/router/generate":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                task = router.generate_via_api(
+                    topic=str(body.get("topic") or ""),
+                    angle=str(body.get("angle") or ""),
+                    platforms=body.get("platforms") or ["x", "xiaohongshu", "douyin"],
+                    auto_repair=bool(body.get("auto_repair", True)),
+                )
+                self._send_json(200, task)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            except RuntimeError as exc:
+                self._send_json(502, {"error": str(exc)})
+        elif path == "/api/router/import-result":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            task_id = str(body.get("task_id") or "").strip()
+            raw_json = body.get("bundle") if body.get("bundle") is not None else str(body.get("raw_json") or "")
+            if not task_id:
+                self._send_json(400, {"error": "task_id is required"})
+                return
+            try:
+                task = router.import_agent_result(task_id, raw_json)
+                self._send_json(200, task)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/router/apply-x-draft":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            task_id = str(body.get("task_id") or "").strip()
+            try:
+                res = router.apply_x_draft(task_id)
+                self._send_json(200, res)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
         else:
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
-        if path.startswith("/api/policies/"):
+        if path == "/api/llm/config":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON payload"})
+                return
+            status = router.save_llm_config(
+                provider_preset=str(body.get("provider_preset") or "deepseek"),
+                base_url=str(body.get("base_url") or ""),
+                model=str(body.get("model") or ""),
+                api_key=body.get("api_key"),
+            )
+            self._send_json(200, {"ok": True, "status": status})
+        elif path.startswith("/api/policies/"):
             platform = path[len("/api/policies/"):].strip().lower()
             if platform not in ALLOWED_PLATFORMS:
                 self._send_json(400, {"error": f"Invalid platform: {platform}"})

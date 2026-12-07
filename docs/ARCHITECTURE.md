@@ -78,8 +78,8 @@ flowchart TB
 8. **Agent Skill & Privacy Hygiene (`skills/social-ops/SKILL.md` + `core/agent_cli.py`)**: Installable `SKILL.md` driving local `ego-browser` + official `douyin-open-cli`, plus `status`, `doctor`, and `check-secrets`.
 
 ### Next Capabilities (Phase 3 · Open-Source Polish & Optional Remote)
-9. **Cross-Platform "1 Topic → 3 Formats" Router (`core/router.py`)**: Transforms a single real-world event into native outputs tailored to X, Xiaohongshu, and Douyin personas simultaneously.
-10. **Local Approval Dashboard**: Lightweight web UI to preview rendered cards/frames and approve queued items with one click.
+- [x] **Dual-Engine "1 Topic → 3 Formats" Router (`core/router.py`)**: Implemented for both `$0` Subscription Agent briefs + JSON import validation and optional BYOK OpenAI-compatible API generation with automatic compliance repair.
+- [x] **Local Approval & Creator Workbench (`web/`)**: Zero-dependency Web UI (`Overview`, `一鱼三吃创作台`, `Studio & Drafts`, `Radar`, `Guardrails Lab`, `Policies & Notifications`).
 11. **Optional Thin MCP Wrapper (`core/mcp_server.py`, Deferred)**: Only needed if connecting headless/remote clients without shell access; never used to replace persistent local browser profiles for platform writes.
 
 ---
@@ -103,7 +103,7 @@ social-ops-agent/
 │   ├── state_db.py                    # [Implemented] SQLite memory & attribution weights
 │   ├── guardrails.py                  # [Implemented] Compliance, jargon & dedupe checks
 │   ├── notifier.py                    # [Implemented] Feishu / Telegram / WeCom / DingTalk push
-│   ├── router.py                      # [Phase 3] 1-topic -> 3-platform persona router
+│   ├── router.py                      # [Implemented] Dual-engine 1-topic -> 3-platform persona router
 │   ├── mcp_server.py                  # [Optional / Deferred] Thin MCP wrapper for non-CLI clients
 │   └── schemas/
 │       ├── analytics.schema.json
@@ -131,7 +131,7 @@ social-ops-agent/
 | `agent_cli.py check-compliance` | L5 | Validate banned phrases, dev-jargon bans, hashtag/URL rules, and dedupe | Implemented · Local Check |
 | `agent_cli.py notify` | L5 | Dispatch X drafts / Douyin bundles to Feishu, WeWork, Telegram, or DingTalk | Implemented · Webhook Push |
 | `ego-browser` + `douyin-open-cli` | L6 | Safe local browser operations (`Profile 2`) and official Douyin CLI checks | Implemented · Local Browser / Official CLI |
-| `route_topic_multiplatform` | L3 | Transform one seed topic into 3 native `UnifiedContentDraft` payloads | Phase 3 · Planned |
+| `agent_cli.py route` | L3 | Transform one seed topic into 3 native formats (`--mode brief` $0 or `--mode api` BYOK) | Implemented · Local / Optional BYOK |
 | `core/mcp_server.py` | L6 | Thin MCP wrapper around offline brain CLI for headless/non-CLI clients only | Deferred (No Headless Posting MCP) |
 
 ---

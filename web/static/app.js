@@ -8,11 +8,15 @@ const state = {
   drafts: null,
   hotTopics: null,
   policies: null,
+  llmStatus: null,
+  tasks: [],
+  currentTask: null,
   selectedEp: null,
 };
 
 const VIEW_TITLES = {
   overview: "总览看板",
+  creator: "一鱼三吃创作台",
   studio: "内容审阅与草稿中心",
   radar: "实时热点雷达",
   guardrails: "离线风控质检台",
@@ -372,10 +376,21 @@ function renderHotTopics() {
           <div class="radar-score">
             ${it.ai_score ? `AI分 ${it.ai_score}` : `热度 ${it.hot_value || "-"}`}
           </div>
+          <div>
+            <button class="btn btn-secondary radar-send-btn" data-topic="${esc(it.title)}">✨ 导入创作台</button>
+          </div>
         </div>
       `).join("")
     : `<div class="empty-state">暂无匹配热榜条目</div>`;
 }
+
+document.getElementById("radar-list").addEventListener("click", (e) => {
+  const btn = e.target.closest(".radar-send-btn");
+  if (!btn) return;
+  document.getElementById("cr-topic").value = btn.dataset.topic || "";
+  switchView("creator");
+  showToast("已将热点导入创作台");
+});
 
 document.getElementById("radar-mode-pills").addEventListener("click", (e) => {
   const p = e.target.closest(".pill");
@@ -547,6 +562,271 @@ async function sendTestNotification(dryRun) {
 document.getElementById("btn-not-dry").addEventListener("click", () => sendTestNotification(true));
 document.getElementById("btn-not-send").addEventListener("click", () => sendTestNotification(false));
 
+// Dual-Engine Creator Studio
+function renderLlmStatus() {
+  const s = state.llmStatus;
+  if (!s) return;
+  const badge = document.getElementById("llm-status-badge");
+  const crBadge = document.getElementById("creator-llm-badge");
+  if (s.configured) {
+    badge.className = "badge badge-ok";
+    badge.textContent = `已配置 (${s.provider_preset} · ${s.model})`;
+    crBadge.className = "badge badge-ok";
+    crBadge.textContent = `双引擎就绪：订阅 $0 + BYOK (${s.model})`;
+  } else {
+    badge.className = "badge badge-warn";
+    badge.textContent = "未配置 Key";
+    crBadge.className = "badge badge-warn";
+    crBadge.textContent = "BYOK 未配置（可用订阅模式 $0）";
+  }
+  document.getElementById("llm-preset").value = s.provider_preset || "deepseek";
+  document.getElementById("llm-model").value = s.model || "";
+  document.getElementById("llm-base-url").value = s.base_url || "";
+  document.getElementById("llm-masked-note").textContent = s.masked_key
+    ? `当前已存 Key：${s.masked_key}${s.env_override ? "（环境变量优先）" : ""}`
+    : "未保存 API Key";
+}
+
+document.getElementById("llm-preset").addEventListener("change", (e) => {
+  const preset = state.llmStatus?.presets?.[e.target.value];
+  if (!preset) return;
+  if (preset.base_url) document.getElementById("llm-base-url").value = preset.base_url;
+  if (preset.model) document.getElementById("llm-model").value = preset.model;
+});
+
+document.getElementById("btn-llm-save").addEventListener("click", async () => {
+  const res = await api("/api/llm/config", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      provider_preset: document.getElementById("llm-preset").value,
+      base_url: document.getElementById("llm-base-url").value.trim(),
+      model: document.getElementById("llm-model").value.trim(),
+      api_key: document.getElementById("llm-api-key").value.trim(),
+    }),
+  });
+  state.llmStatus = res.status;
+  document.getElementById("llm-api-key").value = "";
+  renderLlmStatus();
+  showToast("✅ 模型配置已保存到 accounts.local.yaml");
+});
+
+function getSelectedCreatorPlatforms() {
+  return [...document.querySelectorAll(".cr-plat:checked")].map((el) => el.value);
+}
+
+function renderCreatorTask(task) {
+  state.currentTask = task;
+  if (!task) return;
+  document.getElementById("cr-brief-card").classList.remove("hidden");
+  document.getElementById("cr-task-id").textContent = task.task_id;
+  document.getElementById("cr-brief-pre").textContent = task.prompt_md || "";
+  document.getElementById("cr-import-json").value = task.bundle ? JSON.stringify(task.bundle, null, 2) : "";
+
+  const wrap = document.getElementById("cr-results-wrap");
+  if (!task.bundle) {
+    wrap.classList.add("hidden");
+    return;
+  }
+  wrap.classList.remove("hidden");
+  const comp = task.compliance || { all_passed: false, platforms: {} };
+  document.getElementById("cr-results-meta").textContent = `任务 ${task.task_id} · 模式 ${task.mode} · 整体合规：${comp.all_passed ? "✅ 全部通过" : "⚠️ 存在待修正项"}`;
+
+  const cards = [];
+  if (task.bundle.x) {
+    const x = task.bundle.x;
+    const c = comp.platforms?.x || { passed: true, errors: [] };
+    cards.push(`
+      <div class="creator-card">
+        <div class="safety-top">
+          <span>X (Twitter)</span>
+          <span class="badge ${c.passed ? "badge-ok" : "badge-err"}">${c.passed ? "合规通过" : "拦截"}</span>
+        </div>
+        <div class="text-muted">卡片标题：${esc(x.card_headline || "-")}</div>
+        <div class="creator-card-body">${esc(x.main_post || "")}</div>
+        <div class="text-muted">同行回复角度：${esc(x.reply_angle || "-")}</div>
+        ${(c.errors || []).map((e) => `<div class="badge badge-err">${esc(e)}</div>`).join("")}
+      </div>
+    `);
+  }
+  if (task.bundle.xiaohongshu) {
+    const r = task.bundle.xiaohongshu;
+    const c = comp.platforms?.xiaohongshu || { passed: true, errors: [] };
+    cards.push(`
+      <div class="creator-card">
+        <div class="safety-top">
+          <span>小红书 · <code>${esc(r.format_id || "")}</code></span>
+          <span class="badge ${c.passed ? "badge-ok" : "badge-err"}">${c.passed ? "合规通过" : "拦截"}</span>
+        </div>
+        <strong>${esc(r.title || "")}</strong>
+        <div class="creator-card-body">${esc(r.body || "")}\n\n${esc((r.hashtags || []).join(" "))}</div>
+        <div class="text-muted">画面大纲：${esc((r.slide_outline || []).join(" → "))}</div>
+        ${(c.errors || []).map((e) => `<div class="badge badge-err">${esc(e)}</div>`).join("")}
+      </div>
+    `);
+  }
+  if (task.bundle.douyin) {
+    const dy = task.bundle.douyin;
+    const c = comp.platforms?.douyin || { passed: true, errors: [] };
+    const beatsText = (dy.beats || []).map((b) => `[${b.id}] ${b.headline || ""}: ${b.narration || ""}`).join("\n");
+    cards.push(`
+      <div class="creator-card">
+        <div class="safety-top">
+          <span>抖音 · ${esc(dy.voice || "TTS")}</span>
+          <span class="badge ${c.passed ? "badge-ok" : "badge-err"}">${c.passed ? "合规通过" : "拦截"}</span>
+        </div>
+        <strong>${esc(dy.title || "")}</strong>
+        <div class="text-muted">2秒钩子：${esc(dy.hook_2s || "-")}</div>
+        <div class="creator-card-body">${esc(beatsText || "")}\n\n结尾站队：${esc(dy.debate_cta || "")}</div>
+        ${(c.errors || []).map((e) => `<div class="badge badge-err">${esc(e)}</div>`).join("")}
+      </div>
+    `);
+  }
+  document.getElementById("cr-results-grid").innerHTML = cards.join("");
+}
+
+function renderTasksList() {
+  const list = state.tasks || [];
+  document.getElementById("cr-tasks-list").innerHTML = list.length
+    ? list.map((t) => `
+        <div class="task-row" data-tid="${esc(t.task_id)}">
+          <div>
+            <strong>${esc(t.topic || t.task_id)}</strong>
+            <span class="text-muted"> · ${esc(t.task_id)} · ${esc(t.mode)}</span>
+          </div>
+          <div>
+            <span class="badge ${t.bundle ? (t.compliance?.all_passed ? "badge-ok" : "badge-warn") : "badge-info"}">
+              ${t.bundle ? (t.compliance?.all_passed ? "已生成且全通过" : "已生成待修") : "待回传 JSON"}
+            </span>
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty-state">暂无创作任务，在上方输入热点即可开始</div>`;
+}
+
+document.getElementById("cr-tasks-list").addEventListener("click", (e) => {
+  const row = e.target.closest(".task-row");
+  if (!row) return;
+  const t = (state.tasks || []).find((x) => x.task_id === row.dataset.tid);
+  if (t) {
+    document.getElementById("cr-topic").value = t.topic || "";
+    document.getElementById("cr-angle").value = t.angle || "";
+    renderCreatorTask(t);
+  }
+});
+
+document.getElementById("btn-cr-brief").addEventListener("click", async () => {
+  const topic = document.getElementById("cr-topic").value.trim();
+  if (!topic) return showToast("请先输入核心热点主题");
+  try {
+    const task = await api("/api/router/brief", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        topic,
+        angle: document.getElementById("cr-angle").value.trim(),
+        platforms: getSelectedCreatorPlatforms(),
+      }),
+    });
+    renderCreatorTask(task);
+    state.tasks = (await api("/api/tasks")).tasks || [];
+    renderTasksList();
+    showToast("✅ 已生成零成本订阅制任务单");
+  } catch (err) {
+    showToast(`生成失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-cr-generate").addEventListener("click", async () => {
+  const topic = document.getElementById("cr-topic").value.trim();
+  if (!topic) return showToast("请先输入核心热点主题");
+  const btn = document.getElementById("btn-cr-generate");
+  btn.disabled = true;
+  btn.textContent = "模型生成与质检中...";
+  try {
+    const task = await api("/api/router/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        topic,
+        angle: document.getElementById("cr-angle").value.trim(),
+        platforms: getSelectedCreatorPlatforms(),
+        auto_repair: true,
+      }),
+    });
+    renderCreatorTask(task);
+    state.tasks = (await api("/api/tasks")).tasks || [];
+    renderTasksList();
+    showToast("✅ BYOK API 已生成三平台方案");
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⚡ BYOK API 一键直出";
+  }
+});
+
+document.getElementById("btn-cr-copy-brief").addEventListener("click", async () => {
+  const text = state.currentTask?.prompt_md || "";
+  if (!text) return showToast("请先生成任务单");
+  await navigator.clipboard.writeText(text);
+  showToast("✅ 已复制完整任务单，可直接发给 Antigravity / Claude");
+});
+
+document.getElementById("btn-cr-import").addEventListener("click", async () => {
+  const taskId = state.currentTask?.task_id;
+  const raw = document.getElementById("cr-import-json").value.trim();
+  if (!taskId || !raw) return showToast("请先粘贴 Agent 返回的 JSON");
+  try {
+    const task = await api("/api/router/import-result", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: taskId, raw_json: raw }),
+    });
+    renderCreatorTask(task);
+    state.tasks = (await api("/api/tasks")).tasks || [];
+    renderTasksList();
+    showToast(task.compliance?.all_passed ? "✅ 三平台全部通过合规质检" : "⚠️ 已渲染结果，请查看红色拦截提示");
+  } catch (err) {
+    showToast(`解析失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-cr-apply-x").addEventListener("click", async () => {
+  if (!state.currentTask?.task_id) return;
+  try {
+    await api("/api/router/apply-x-draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: state.currentTask.task_id }),
+    });
+    await loadAll();
+    showToast("✅ 已写入 runtime/x/daily_drafts.md");
+  } catch (err) {
+    showToast(`写入失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-cr-push").addEventListener("click", async () => {
+  if (!state.currentTask?.bundle) return showToast("请先生成或导入三平台成品");
+  const body = JSON.stringify(state.currentTask.bundle, null, 2);
+  try {
+    const res = await api("/api/notify/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: `[social-ops-agent] 一鱼三吃成品：${state.currentTask.topic}`,
+        body,
+        dry_run: false,
+      }),
+    });
+    const ok = res.results?.some((r) => r.ok);
+    showToast(ok ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通知渠道或推送失败");
+  } catch (err) {
+    showToast(`推送失败：${err.message}`);
+  }
+});
+
 // Sync button
 document.getElementById("btn-sync").addEventListener("click", async () => {
   await api("/api/sync", { method: "POST" });
@@ -555,23 +835,32 @@ document.getElementById("btn-sync").addEventListener("click", async () => {
 });
 
 async function loadAll() {
-  const [overview, drafts, hotTopics, policies, notifyStatus] = await Promise.all([
+  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, tasksData] = await Promise.all([
     api("/api/overview"),
     api("/api/drafts"),
     api("/api/hot-topics"),
     api("/api/policies"),
     api("/api/notify/status"),
+    api("/api/llm/status"),
+    api("/api/tasks"),
   ]);
   state.overview = overview;
   state.drafts = drafts;
   state.hotTopics = hotTopics;
   state.policies = policies;
+  state.llmStatus = llmStatus;
+  state.tasks = tasksData.tasks || [];
 
   renderOverview();
   renderDrafts();
   renderHotTopics();
   renderPolicyForm();
   renderNotifyStatus(notifyStatus);
+  renderLlmStatus();
+  renderTasksList();
+  if (!state.currentTask && state.tasks.length) {
+    renderCreatorTask(state.tasks[0]);
+  }
 }
 
 initTheme();

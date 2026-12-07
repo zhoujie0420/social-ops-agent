@@ -44,3 +44,11 @@ notification:
       chat_id: "" # or env TELEGRAM_CHAT_ID
     dingtalk:
       webhook_url: "" # or env DINGTALK_WEBHOOK_URL
+
+# Optional BYOK OpenAI-compatible LLM (env vars LLM_BASE_URL / LLM_API_KEY / LLM_MODEL override these).
+# Leave api_key empty to use Subscription Agent Mode ($0 extra API cost).
+llm:
+  provider_preset: "deepseek" # deepseek | qwen | gemini | openai | openrouter | custom
+  base_url: "https://api.deepseek.com/v1"
+  model: "deepseek-chat"
+  api_key: ""

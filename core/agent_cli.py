@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, state_db  # noqa: E402
+from core import guardrails, notifier, router, state_db  # noqa: E402
 
 RUNTIME_DIR = REPO_ROOT / "runtime"
 CONFIG_LOCAL = REPO_ROOT / "config" / "accounts.local.yaml"
@@ -336,6 +336,21 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_route(args: argparse.Namespace) -> int:
+    platforms = [p.strip() for p in args.platforms.split(",") if p.strip()]
+    if args.mode == "api":
+        res = router.generate_via_api(topic=args.topic, angle=args.angle, platforms=platforms)
+    else:
+        res = router.build_multiplatform_brief(topic=args.topic, angle=args.angle, platforms=platforms)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(f"Created task {res['task_id']} (mode={res['mode']}) -> runtime/tasks/{res['task_id']}.json")
+        if res.get("compliance"):
+            print(f"All passed: {res['compliance']['all_passed']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent_cli.py",
@@ -375,6 +390,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8787)
 
+    p_route = sub.add_parser("route", help="Route 1 topic into 3 native platform drafts (Subscription brief or BYOK API).")
+    p_route.add_argument("--topic", required=True)
+    p_route.add_argument("--angle", default="")
+    p_route.add_argument("--platforms", default="x,xiaohongshu,douyin")
+    p_route.add_argument("--mode", choices=["brief", "api"], default="brief")
+    p_route.add_argument("--json", action="store_true")
+
     return parser
 
 
@@ -390,6 +412,7 @@ def main() -> int:
         "check-compliance": cmd_check_compliance,
         "notify": cmd_notify,
         "serve": cmd_serve,
+        "route": cmd_route,
     }
     return handlers[args.command](args)
 

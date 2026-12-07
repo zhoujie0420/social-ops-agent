@@ -22,6 +22,9 @@
         <button class="nav-item active" data-view="overview">
           <span class="nav-dot"></span>总览看板
         </button>
+        <button class="nav-item" data-view="creator">
+          <span class="nav-dot"></span>一鱼三吃创作台
+        </button>
         <button class="nav-item" data-view="studio">
           <span class="nav-dot"></span>内容审阅与草稿
         </button>
@@ -117,6 +120,96 @@
                 <tbody id="top-items-body"></tbody>
               </table>
             </div>
+          </div>
+        </section>
+
+        <!-- VIEW 1B: DUAL-ENGINE MULTI-PLATFORM CREATOR STUDIO -->
+        <section id="view-creator" class="view-panel hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">一鱼三吃创作台 · 双引擎驱动（订阅制 Agent $0 / BYOK API）</h2>
+                <p class="card-sub">输入 1 个热点或从热榜导入，自动注入历史胜率与平台冷却规则，产出 X / 小红书 / 抖音 3 套原生内容包</p>
+              </div>
+              <span id="creator-llm-badge" class="badge badge-warn">BYOK API 未配置（可用订阅模式 $0）</span>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-field">
+                <label>核心热点 / 选题主题 *</label>
+                <input id="cr-topic" class="text-input" type="text" placeholder="例如：人形机器人量产进厂，普通打工人该怎么应对？" />
+              </div>
+              <div class="form-field">
+                <label>切入角度 / 立场补充（可选）</label>
+                <input id="cr-angle" class="text-input" type="text" placeholder="例如：X 聊硬件良率与 Capex，小红书聊不想洗碗的家务共鸣，抖音聊 10 万块买不买" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <div class="btn-row">
+                <label class="checkbox-inline"><input type="checkbox" class="cr-plat" value="x" checked /> X (Twitter)</label>
+                <label class="checkbox-inline"><input type="checkbox" class="cr-plat" value="xiaohongshu" checked /> 小红书</label>
+                <label class="checkbox-inline"><input type="checkbox" class="cr-plat" value="douyin" checked /> 抖音</label>
+              </div>
+              <div class="btn-row">
+                <button id="btn-cr-brief" class="btn btn-secondary">🤖 生成订阅制任务单 ($0 API 费)</button>
+                <button id="btn-cr-generate" class="btn btn-primary">⚡ BYOK API 一键直出</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mode A Panel: Subscription Agent Brief & Import -->
+          <div id="cr-brief-card" class="card hidden">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">模式 A：订阅制 Agent 任务单 <span id="cr-task-id" class="badge"></span></h2>
+                <p class="card-sub">零额外 API 费用：一键复制发给 Antigravity / Claude Code / OpenClaw，生成 JSON 后粘回下方立刻做三平台合规质检</p>
+              </div>
+              <div class="btn-row">
+                <button id="btn-cr-copy-brief" class="btn btn-primary">📋 复制完整任务单</button>
+              </div>
+            </div>
+            <div class="grid-2-eq">
+              <div class="form-field">
+                <label>自动注入上下文的任务提示词（runtime/tasks/*.md）</label>
+                <pre id="cr-brief-pre" class="code-pre"></pre>
+              </div>
+              <div class="form-stack">
+                <div class="form-field">
+                  <label>回传粘贴 Agent 生成的 JSON（自动剥离 Markdown 代码块并做三端合规扫描）</label>
+                  <textarea id="cr-import-json" class="textarea-input" rows="12" placeholder='{"x": {...}, "xiaohongshu": {...}, "douyin": {...}}'></textarea>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-cr-import" class="btn btn-primary">🛡️ 校验并渲染三平台成品</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Generated 3-Platform Results -->
+          <div id="cr-results-wrap" class="card hidden">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">三平台原生改编结果与风控体检</h2>
+                <p class="card-sub" id="cr-results-meta"></p>
+              </div>
+              <div class="btn-row">
+                <button id="btn-cr-apply-x" class="btn btn-secondary">📝 写入 X 草稿箱</button>
+                <button id="btn-cr-push" class="btn btn-primary">📲 整包推送到飞书/Lark</button>
+              </div>
+            </div>
+            <div id="cr-results-grid" class="creator-grid"></div>
+          </div>
+
+          <!-- Recent Tasks -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">近期创作任务队列 (runtime/tasks/)</h2>
+                <p class="card-sub">点击任意历史任务可立即恢复预览</p>
+              </div>
+            </div>
+            <div id="cr-tasks-list" class="stack-list"></div>
           </div>
         </section>
 
@@ -335,6 +428,47 @@
                 <div class="form-actions">
                   <span id="pol-mode-label" class="text-muted"></span>
                   <button id="btn-pol-save" class="btn btn-primary">💾 保存策略</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">BYOK 大模型引擎配置（可选，支持模式 B 一键直出）</h2>
+                  <p class="card-sub">支持 DeepSeek / 通义千问 / Gemini / OpenAI 兼容端点；留空即可 100% 零成本使用「订阅制 Agent」模式</p>
+                </div>
+                <span id="llm-status-badge" class="badge badge-warn">未配置</span>
+              </div>
+              <div class="form-stack">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label>服务商预设 (Preset)</label>
+                    <select id="llm-preset" class="select-input">
+                      <option value="deepseek">DeepSeek (性价比最高)</option>
+                      <option value="qwen">通义千问 Qwen</option>
+                      <option value="gemini">Google Gemini (OpenAI 兼容)</option>
+                      <option value="openai">OpenAI</option>
+                      <option value="openrouter">OpenRouter</option>
+                      <option value="custom">自定义兼容端点</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label>Model 名称</label>
+                    <input id="llm-model" class="text-input" type="text" placeholder="deepseek-chat" />
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label>Base URL</label>
+                  <input id="llm-base-url" class="text-input" type="text" placeholder="https://api.deepseek.com/v1" />
+                </div>
+                <div class="form-field">
+                  <label>API Key（仅保存在本地 gitignored 配置中；留空保留原 Key）</label>
+                  <input id="llm-api-key" class="text-input" type="password" placeholder="sk-..." />
+                </div>
+                <div class="form-actions">
+                  <span id="llm-masked-note" class="text-muted"></span>
+                  <button id="btn-llm-save" class="btn btn-primary">💾 保存模型配置</button>
                 </div>
               </div>
             </div>

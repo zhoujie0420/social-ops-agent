@@ -33,11 +33,12 @@ python3 core/agent_cli.py attribution --json
 ```
 Check `active_cooldowns` (`last_2_formats`, `light_infographic_blocked`, `ba_pattern_used_last_7d`) and highest `avg_views` formats before planning.
 
-### Stage 2: Discover Hot Topics (`fetch_hot_topics.py`)
+### Stage 2: Discover Hot Topics & Route Multi-Platform (`fetch_hot_topics.py` + `route`)
 ```bash
 python3 platforms/douyin/scripts/fetch_hot_topics.py
+python3 core/agent_cli.py route --topic "<selected topic>" --mode brief --json
 ```
-Reads Douyin / Toutiao / Baidu hot lists into `runtime/douyin/ops_state/today_hot_topics.json` with AI & social relevance scores.
+Reads Douyin / Toutiao / Baidu hot lists into `runtime/douyin/ops_state/today_hot_topics.json` with AI & social relevance scores, and packages live attribution + cooldown constraints into `runtime/tasks/<task_id>.md` (`$0` API cost for Subscription Agents).
 
 ### Stage 3: Produce Assets
 - **X**: Update `runtime/x/x_card.html` from `platforms/x/templates/x_card.html`, render `runtime/x/x_card.png` (`1200x675@2x`), write `runtime/x/daily_drafts.md`.

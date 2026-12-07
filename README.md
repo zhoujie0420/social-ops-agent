@@ -42,7 +42,8 @@ social-ops-agent/
 │   ├── accounts.example.yaml          # Public template (copy -> accounts.local.yaml)
 │   └── accounts.local.yaml            # Gitignored private account IDs & handles
 ├── core/
-│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | check-compliance | notify | serve | check-secrets
+│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | route | check-compliance | notify | serve | check-secrets
+│   ├── router.py                      # Dual-engine 1-topic -> 3-platform router (Subscription Brief $0 + BYOK API)
 │   ├── state_db.py                    # Offline SQLite attribution & cooldown memory (runtime/state.db)
 │   ├── guardrails.py                  # Compliance, jargon ban & deduplication validator
 │   ├── notifier.py                    # Feishu / WeWork / Telegram / DingTalk push (TrendRadar-style)
@@ -108,7 +109,8 @@ python3 core/agent_cli.py check-secrets
 
 - [x] **Phase 1**: Unified monorepo, sanitized playbooks, portable Douyin scripts, shared schemas, `agent_cli.py`, and CI checks.
 - [x] **Phase 2 (Offline Brain)**: Added `state_db.py`, `guardrails.py`, `notifier.py`, `platforms/*/policy.json`, and `skills/social-ops/SKILL.md` — keeping execution strictly on safe local browser profiles + official CLIs rather than risky headless posting MCPs.
-- [ ] **Phase 3**: Shared cross-platform topic router (`core/router.py`), lightweight local draft approval UI, and optional thin MCP wrapper for remote/non-CLI clients.
+- [x] **Phase 3 (Dual-Engine Creator Workbench)**: Added `core/router.py`, `agent_cli.py route`, and the `一鱼三吃创作台` Web UI supporting BOTH `$0` Subscription Agent task briefs (Antigravity / Claude Code / OpenClaw) and optional BYOK OpenAI-compatible API generation (DeepSeek / Qwen / Gemini / OpenAI).
+- [ ] **Next (Optional Product Polish)**: One-click asset rendering triggers directly from Creator Studio + optional thin MCP wrapper for remote/non-CLI clients.
 
 ## License
 
