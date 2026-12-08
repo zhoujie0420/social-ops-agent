@@ -147,11 +147,12 @@ X_THEMES: dict[str, dict[str, Any]] = {
 }
 
 
-def render_x_card(draft_data: dict[str, Any]) -> dict[str, Any]:
-    """Render 1200x675@2x card HTML & PNG into runtime/x/ with selectable theme skin."""
-    x_dir = RUNTIME_DIR / "x"
-    x_dir.mkdir(parents=True, exist_ok=True)
-
+def build_x_card_html(
+    draft_data: dict[str, Any],
+    *,
+    handle_override: str | None = None,
+) -> tuple[str, str]:
+    """Build 1200x675 X card HTML without touching disk (for live preview & PNG render)."""
     style_id = str(draft_data.get("card_style") or "terminal_dark").strip()
     if style_id not in X_THEMES:
         style_id = "terminal_dark"
@@ -162,7 +163,7 @@ def render_x_card(draft_data: dict[str, Any]) -> dict[str, Any]:
     headline = str(draft_data.get("card_headline") or "Liquidity vs. Narrative")
     badge = str(draft_data.get("badge") or "Market Pulse · Live Tape")
     desk_note = str(draft_data.get("desk_note") or draft_data.get("cn_note") or "Balance sheets beat hype every cycle.")
-    handle = str(draft_data.get("handle") or _read_local_handle("x", "@your_handle"))
+    handle = handle_override if handle_override is not None else str(draft_data.get("handle") or _read_local_handle("x", "@your_handle"))
 
     raw_metrics = draft_data.get("card_metrics") or []
     metrics = []
@@ -257,6 +258,14 @@ def render_x_card(draft_data: dict[str, Any]) -> dict[str, Any]:
 </body>
 </html>
 """
+    return style_id, page_html
+
+
+def render_x_card(draft_data: dict[str, Any]) -> dict[str, Any]:
+    """Render 1200x675@2x card HTML & PNG into runtime/x/ with selectable theme skin."""
+    x_dir = RUNTIME_DIR / "x"
+    x_dir.mkdir(parents=True, exist_ok=True)
+    style_id, page_html = build_x_card_html(draft_data)
 
     html_path = x_dir / "x_card.html"
     png_path = x_dir / "x_card.png"
@@ -476,13 +485,12 @@ def _build_xhs_slide_html(
 """
 
 
-def render_xhs_cards(draft_data: dict[str, Any]) -> dict[str, Any]:
-    """Render 1-4 Xiaohongshu 900x1200@2x PNG slides into runtime/xiaohongshu/."""
-    xhs_dir = RUNTIME_DIR / "xiaohongshu"
-    xhs_dir.mkdir(parents=True, exist_ok=True)
-
-    fmt = str(draft_data.get("format_id") or "life_comic")
-    theme = XHS_THEMES.get(fmt, XHS_THEMES["life_comic"])
+def build_xhs_slides_html(draft_data: dict[str, Any]) -> tuple[str, list[str]]:
+    """Build 1-4 Xiaohongshu 900x1200 slide HTML documents without touching disk."""
+    fmt = str(draft_data.get("format_id") or "life_comic").strip()
+    if fmt not in XHS_THEMES:
+        fmt = "life_comic"
+    theme = XHS_THEMES[fmt]
     title = str(draft_data.get("title") or "AI 日常小切片").strip()
     body = str(draft_data.get("body") or "").strip()
     footer_tag = str(draft_data.get("footer_tag") or "AI日常笔记")
@@ -494,21 +502,33 @@ def render_xhs_cards(draft_data: dict[str, Any]) -> dict[str, Any]:
     slides = slides[:4]
 
     total = len(slides)
-    card_urls: list[str] = []
-    combined_parts: list[str] = []
-
+    html_list: list[str] = []
     for idx, slide_text in enumerate(slides, 1):
         slide_title = title if idx == 1 else f"Part {idx - 1} · 真实切片"
-        s_html = _build_xhs_slide_html(
-            theme,
-            is_cover=(idx == 1),
-            title=slide_title,
-            text=slide_text,
-            index=idx,
-            total=total,
-            footer_tag=footer_tag,
+        html_list.append(
+            _build_xhs_slide_html(
+                theme,
+                is_cover=(idx == 1),
+                title=slide_title,
+                text=slide_text,
+                index=idx,
+                total=total,
+                footer_tag=footer_tag,
+            )
         )
-        combined_parts.append(s_html)
+    return fmt, html_list
+
+
+def render_xhs_cards(draft_data: dict[str, Any]) -> dict[str, Any]:
+    """Render 1-4 Xiaohongshu 900x1200@2x PNG slides into runtime/xiaohongshu/."""
+    xhs_dir = RUNTIME_DIR / "xiaohongshu"
+    xhs_dir.mkdir(parents=True, exist_ok=True)
+
+    fmt, html_list = build_xhs_slides_html(draft_data)
+    total = len(html_list)
+    card_urls: list[str] = []
+
+    for idx, s_html in enumerate(html_list, 1):
         tmp_html = xhs_dir / f"_render_slide_{idx}.html"
         out_png = xhs_dir / f"card_{idx}.png"
         tmp_html.write_text(s_html, encoding="utf-8")
@@ -523,5 +543,5 @@ def render_xhs_cards(draft_data: dict[str, Any]) -> dict[str, Any]:
         if stem_num.isdigit() and int(stem_num) > total:
             old_png.unlink(missing_ok=True)
 
-    (xhs_dir / "cards.html").write_text(combined_parts[0], encoding="utf-8")
+    (xhs_dir / "cards.html").write_text(html_list[0], encoding="utf-8")
     return {"ok": True, "count": total, "format_id": fmt, "card_urls": card_urls}

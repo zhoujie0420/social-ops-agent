@@ -339,10 +339,20 @@ function updateDouyinDurationEstimate() {
   if (!badge) return;
   const items = [...document.querySelectorAll("#dy-beats-list .dy-beat-narration")];
   const chars = items.reduce((acc, el) => acc + (el.value || "").trim().length, 0);
-  const est = items.length ? Math.round((chars / 5.2 + items.length * 0.45) * 10) / 10 : 0;
-  badge.textContent = `预计时长：${est}s · ${items.length}幕（目标 30-45s）`;
+  const rateRaw = document.getElementById("dy-edit-rate")?.value || "+28%";
+  const ratePct = Number(rateRaw.replace("%", "").replace("+", "")) || 28;
+  const cps = 4.05 * (1 + ratePct / 100);
+  const est = items.length ? Math.round((chars / cps + items.length * 0.45) * 10) / 10 : 0;
+  badge.textContent = `预计时长：${est}s · ${items.length}幕（${rateRaw} · 目标 30-45s）`;
   badge.className = `badge ${est >= 25 && est <= 48 ? "badge-ok" : "badge-warn"}`;
 }
+
+function toggleCompareFields() {
+  const enabled = document.getElementById("dy-compare-enabled").checked;
+  document.getElementById("dy-compare-fields").classList.toggle("hidden", !enabled);
+}
+document.getElementById("dy-compare-enabled").addEventListener("change", toggleCompareFields);
+document.getElementById("dy-edit-rate").addEventListener("change", updateDouyinDurationEstimate);
 
 function renderDouyinEpisode(epId) {
   const ep = (state.drafts?.douyin?.episodes || []).find((e) => e.id === epId);
@@ -371,7 +381,16 @@ function renderDouyinEpisode(epId) {
   document.getElementById("dy-edit-cover1").value = ep.cover?.title_line1 || "";
   document.getElementById("dy-edit-cover2").value = ep.cover?.title_line2 || "";
   document.getElementById("dy-edit-voice").value = ep.voice || "zh-CN-XiaoxiaoNeural";
+  document.getElementById("dy-edit-rate").value = ep.rate || "+28%";
   document.getElementById("dy-edit-theme").value = ep.theme || ep.cover?.theme || "dark";
+
+  const cmp = ep.cover?.compare;
+  document.getElementById("dy-compare-enabled").checked = Boolean(cmp);
+  document.getElementById("dy-cmp-before-lbl").value = cmp?.before_label || "";
+  document.getElementById("dy-cmp-before-val").value = cmp?.before_value || "";
+  document.getElementById("dy-cmp-after-lbl").value = cmp?.after_label || "";
+  document.getElementById("dy-cmp-after-val").value = cmp?.after_value || "";
+  toggleCompareFields();
 
   document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b, idx) => renderBeatItemHtml(b, idx)).join("") || `<div class="empty-state">无分镜数据</div>`;
   updateDouyinDurationEstimate();
@@ -471,21 +490,58 @@ function collectDouyinForm() {
     };
   });
   const selectedTheme = document.getElementById("dy-edit-theme").value || "dark";
+  const cmpEnabled = document.getElementById("dy-compare-enabled").checked;
+  const coverObj = {
+    ...(ep?.cover || {}),
+    theme: selectedTheme,
+    title_line1: document.getElementById("dy-edit-cover1").value.trim(),
+    title_line2: document.getElementById("dy-edit-cover2").value.trim(),
+    compare: cmpEnabled
+      ? {
+          before_label: document.getElementById("dy-cmp-before-lbl").value.trim(),
+          before_value: document.getElementById("dy-cmp-before-val").value.trim(),
+          after_label: document.getElementById("dy-cmp-after-lbl").value.trim(),
+          after_value: document.getElementById("dy-cmp-after-val").value.trim(),
+        }
+      : null,
+  };
   return {
     title: document.getElementById("dy-edit-title").value.trim(),
     voice: document.getElementById("dy-edit-voice").value,
+    rate: document.getElementById("dy-edit-rate").value || "+28%",
     theme: selectedTheme,
-    cover: {
-      ...(ep?.cover || {}),
-      theme: selectedTheme,
-      title_line1: document.getElementById("dy-edit-cover1").value.trim(),
-      title_line2: document.getElementById("dy-edit-cover2").value.trim(),
-    },
+    cover: coverObj,
     beats,
   };
 }
 
 // X Studio Actions
+async function refreshXLivePreview(autoEnable = false) {
+  const wrap = document.getElementById("x-live-wrap");
+  if (!autoEnable && wrap.classList.contains("hidden")) return;
+  const res = await api("/api/studio/preview-html", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "x", draft: collectXDraftForm() }),
+  });
+  wrap.classList.remove("hidden");
+  document.getElementById("x-card-img").classList.add("hidden");
+  document.getElementById("x-card-empty").classList.add("hidden");
+  const iframe = document.getElementById("x-live-iframe");
+  iframe.srcdoc = res.html || "";
+  const scale = (wrap.clientWidth || 500) / 1200;
+  iframe.style.transform = `scale(${scale})`;
+}
+
+document.getElementById("btn-x-live-preview").addEventListener("click", async () => {
+  try {
+    await refreshXLivePreview(true);
+    showToast("👁 已生成零延时 X 卡片 HTML 预览（支持切换皮肤实时对比）");
+  } catch (err) {
+    showToast(`预览失败：${err.message}`);
+  }
+});
+
 document.getElementById("btn-x-save").addEventListener("click", async () => {
   try {
     await api("/api/studio/x/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXDraftForm()) });
@@ -502,6 +558,7 @@ document.getElementById("btn-x-render").addEventListener("click", async () => {
   btn.textContent = "渲染中...";
   try {
     await api("/api/studio/x/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXDraftForm()) });
+    document.getElementById("x-live-wrap").classList.add("hidden");
     await loadAll();
     showToast("✅ 已渲染最新 1200×675@2x X 数据卡片");
   } catch (err) {
@@ -556,6 +613,39 @@ document.getElementById("btn-x-mark").addEventListener("click", async () => {
 });
 
 // Xiaohongshu Studio Actions
+async function refreshXhsLivePreview(autoEnable = false) {
+  const gal = document.getElementById("xhs-live-gallery");
+  if (!autoEnable && gal.classList.contains("hidden")) return;
+  const res = await api("/api/studio/preview-html", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform: "xiaohongshu", draft: collectXhsDraftForm() }),
+  });
+  gal.classList.remove("hidden");
+  document.getElementById("xhs-gallery").classList.add("hidden");
+  gal.innerHTML = (res.slides_html || []).map((_, idx) => `
+    <div class="live-xhs-card">
+      <iframe class="live-iframe-xhs" sandbox="allow-same-origin" data-xhs-slide="${idx}" title="XHS Slide ${idx + 1}"></iframe>
+    </div>
+  `).join("");
+  const cards = [...gal.querySelectorAll(".live-xhs-card")];
+  cards.forEach((card, idx) => {
+    const iframe = card.querySelector("iframe");
+    iframe.srcdoc = res.slides_html[idx] || "";
+    const scale = (card.clientWidth || 240) / 900;
+    iframe.style.transform = `scale(${scale})`;
+  });
+}
+
+document.getElementById("btn-xhs-live-preview").addEventListener("click", async () => {
+  try {
+    await refreshXhsLivePreview(true);
+    showToast("👁 已生成零延时小红书 HTML 图组预览");
+  } catch (err) {
+    showToast(`预览失败：${err.message}`);
+  }
+});
+
 document.getElementById("btn-xhs-save").addEventListener("click", async () => {
   await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXhsDraftForm()) });
   await loadAll();
@@ -572,6 +662,8 @@ document.getElementById("btn-xhs-render").addEventListener("click", async () => 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(collectXhsDraftForm()),
     });
+    document.getElementById("xhs-live-gallery").classList.add("hidden");
+    document.getElementById("xhs-gallery").classList.remove("hidden");
     await loadAll();
     showToast(`✅ 已渲染 ${res.count} 张 900×1200@2x 卡片`);
   } catch (err) {
@@ -686,7 +778,11 @@ document.getElementById("btn-dy-render").addEventListener("click", async () => {
   const jobRes = await api("/api/studio/douyin/render", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ episode_id: state.selectedEp, voice: document.getElementById("dy-edit-voice").value }),
+    body: JSON.stringify({
+      episode_id: state.selectedEp,
+      voice: document.getElementById("dy-edit-voice").value,
+      rate: document.getElementById("dy-edit-rate").value || "+28%",
+    }),
   });
   pollDouyinRenderJob(jobRes.job_id);
 });
@@ -1562,14 +1658,22 @@ document.addEventListener("click", (e) => {
   const id = chip.dataset.skinId;
   if (plat === "x") {
     document.getElementById("x-edit-style").value = id;
+    refreshXLivePreview(false).catch(() => {});
   } else if (plat === "xiaohongshu") {
     document.getElementById("xhs-edit-format").value = id;
+    refreshXhsLivePreview(false).catch(() => {});
   }
   renderSkinSwatches();
 });
 
-document.getElementById("x-edit-style").addEventListener("change", renderSkinSwatches);
-document.getElementById("xhs-edit-format").addEventListener("change", renderSkinSwatches);
+document.getElementById("x-edit-style").addEventListener("change", () => {
+  renderSkinSwatches();
+  refreshXLivePreview(false).catch(() => {});
+});
+document.getElementById("xhs-edit-format").addEventListener("change", () => {
+  renderSkinSwatches();
+  refreshXhsLivePreview(false).catch(() => {});
+});
 
 document.getElementById("ws-select").addEventListener("change", async (e) => {
   const slug = e.target.value;

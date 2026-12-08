@@ -263,6 +263,28 @@ class TestDemoServerHTTP(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
             self.assertIn("demo_overview.json", zf.namelist())
 
+        # Verify read-only POST /api/studio/preview-html works in demo mode for X & XHS
+        for plat, payload in (
+            ("x", {"platform": "x", "draft": {"card_headline": "Demo Preview", "card_style": "clean_saas"}}),
+            ("xiaohongshu", {"platform": "xiaohongshu", "draft": {"format_id": "vs_compare", "title": "对比测试", "slides": ["图1", "图2"]}}),
+        ):
+            req_p = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}/api/studio/preview-html",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.opener.open(req_p, timeout=5) as resp_p:
+                self.assertEqual(resp_p.status, 200)
+                body_p = json.loads(resp_p.read().decode("utf-8"))
+                self.assertTrue(body_p["ok"])
+                if plat == "x":
+                    self.assertIn("Demo Preview", body_p["html"])
+                    self.assertIn("#4F46E5", body_p["html"])
+                else:
+                    self.assertEqual(len(body_p["slides_html"]), 2)
+                    self.assertIn("对比测试", body_p["slides_html"][0])
+
         for bad_url in ("/api/accounts/config", "/api/calendar/schedule"):
             method = "PUT" if "accounts" in bad_url else "POST"
             req = urllib.request.Request(
@@ -335,6 +357,20 @@ class TestWorkspacesAndTemplates(unittest.TestCase):
             footer_tag="Demo",
         )
         self.assertIn("rgba(255,255,255,0.12)", html_doc)
+
+        for style_id in ("terminal_dark", "editorial_paper", "clean_saas"):
+            sid, x_html = renderer.build_x_card_html(
+                {"card_style": style_id, "card_headline": f"Skin {style_id}"},
+                handle_override="@demo",
+            )
+            self.assertEqual(sid, style_id)
+            self.assertIn(f"Skin {style_id}", x_html)
+
+        fmt, slides_html = renderer.build_xhs_slides_html(
+            {"format_id": "vs_compare", "title": "实测对比", "slides": ["第一页", "第二页"]}
+        )
+        self.assertEqual(fmt, "vs_compare")
+        self.assertEqual(len(slides_html), 2)
 
 
 class TestMCPServer(unittest.TestCase):

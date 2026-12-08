@@ -35,6 +35,7 @@ LOCAL_CONFIG_PATH = REPO_ROOT / "config" / "accounts.local.yaml"
 EXAMPLE_CONFIG_PATH = REPO_ROOT / "config" / "accounts.example.yaml"
 ALLOWED_MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mp3", ".wav"}
 ALLOWED_PLATFORMS = ("x", "xiaohongshu", "douyin")
+ALLOWED_DOUYIN_RATES = ("+15%", "+22%", "+28%", "+35%")
 JOBS: dict[str, dict[str, Any]] = {}
 FORCE_DEMO_MODE = os.environ.get("SOCIAL_OPS_DEMO", "").strip().lower() in ("1", "true", "yes")
 
@@ -699,6 +700,7 @@ def _get_drafts_payload() -> dict[str, Any]:
                     "id": ep_dir.name,
                     "title": (ep_json.get("publish") or {}).get("title") or ep_dir.name,
                     "voice": ep_json.get("voice") or manifest.get("voice") or "zh-CN-XiaoxiaoNeural",
+                    "rate": ep_json.get("rate") if ep_json.get("rate") in ALLOWED_DOUYIN_RATES else "+28%",
                     "theme": ep_theme,
                     "cover": ep_json.get("cover") or {},
                     "publish": ep_json.get("publish") or {},
@@ -730,18 +732,20 @@ def _get_drafts_payload() -> dict[str, Any]:
     }
 
 
-def _run_douyin_render_job(job_id: str, ep_id: str, voice: str) -> None:
+def _run_douyin_render_job(job_id: str, ep_id: str, voice: str, rate: str = "+28%") -> None:
     ep_dir = (RUNTIME_ROOT / "douyin" / "drafts" / ep_id).resolve()
     venv_py = RUNTIME_ROOT / "douyin" / ".venv" / "bin" / "python"
-    py_audio = str(venv_py if venv_py.exists() else sys.executable)
+    base_venv_py = REPO_ROOT / "runtime" / "douyin" / ".venv" / "bin" / "python"
+    py_audio = str(venv_py if venv_py.exists() else (base_venv_py if base_venv_py.exists() else sys.executable))
     gen_script = str(REPO_ROOT / "platforms" / "douyin" / "scripts" / "generate_audio.py")
     ren_script = str(REPO_ROOT / "platforms" / "douyin" / "scripts" / "render_vibemotion.py")
+    safe_rate = rate if rate in ALLOWED_DOUYIN_RATES else "+28%"
     logs: list[str] = []
 
     try:
-        JOBS[job_id]["step"] = "1/2 正在合成 Edge-TTS 配音..."
+        JOBS[job_id]["step"] = f"1/2 正在合成 Edge-TTS 配音 ({safe_rate})..."
         r1 = subprocess.run(
-            [py_audio, gen_script, "--episode-dir", str(ep_dir), "--voice", voice, "--rate", "+28%"],
+            [py_audio, gen_script, "--episode-dir", str(ep_dir), "--voice", voice, "--rate", safe_rate],
             capture_output=True,
             text=True,
             timeout=120,
@@ -1019,8 +1023,33 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
-        if FORCE_DEMO_MODE and path != "/api/compliance/check":
+        if FORCE_DEMO_MODE and path not in ("/api/compliance/check", "/api/studio/preview-html"):
             self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
+            return
+        if path == "/api/studio/preview-html":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            plat = str(body.get("platform") or "").strip().lower()
+            draft = body.get("draft") if isinstance(body.get("draft"), dict) else body
+            if plat == "x":
+                style_id, page_html = renderer.build_x_card_html(
+                    draft,
+                    handle_override="@demo_ai_builder" if FORCE_DEMO_MODE else None,
+                )
+                self._send_json(
+                    200,
+                    {"ok": True, "platform": "x", "card_style": style_id, "width": 1200, "height": 675, "html": page_html},
+                )
+            elif plat == "xiaohongshu":
+                fmt, slides_html = renderer.build_xhs_slides_html(draft)
+                self._send_json(
+                    200,
+                    {"ok": True, "platform": "xiaohongshu", "format_id": fmt, "width": 900, "height": 1200, "slides_html": slides_html},
+                )
+            else:
+                self._send_json(400, {"error": f"Preview unsupported for platform: {plat}"})
             return
         if path == "/api/sync":
             counts = state_db.ingest_all()
@@ -1290,11 +1319,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             if not ep_id or not ep_dir.is_relative_to(drafts_root) or not (ep_dir / "episode.json").is_file():
                 self._send_json(404, {"error": f"Episode not found: {ep_id}"})
                 return
+            ep_loaded = _safe_json_load(ep_dir / "episode.json") or {}
+            raw_rate = str(body.get("rate") or ep_loaded.get("rate") or "+28%").strip()
+            rate = raw_rate if raw_rate in ALLOWED_DOUYIN_RATES else "+28%"
             job_id = f"job_{uuid.uuid4().hex[:8]}"
             JOBS[job_id] = {"job_id": job_id, "episode_id": ep_id, "status": "running", "step": "准备任务中...", "log_tail": ""}
-            t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, voice), daemon=True)
+            t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, voice, rate), daemon=True)
             t.start()
-            self._send_json(200, {"ok": True, "job_id": job_id, "episode_id": ep_id})
+            self._send_json(200, {"ok": True, "job_id": job_id, "episode_id": ep_id, "rate": rate})
         elif path == "/api/studio/mark-published":
             body = self._read_json_body()
             if body is None:
@@ -1394,11 +1426,24 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 ep_data.setdefault("publish", {})["title"] = str(body["title"])
             if "voice" in body:
                 ep_data["voice"] = str(body["voice"])
+            if body.get("rate") in ALLOWED_DOUYIN_RATES:
+                ep_data["rate"] = body["rate"]
             if body.get("theme") in ("dark", "editorial"):
                 ep_data["theme"] = body["theme"]
                 ep_data.setdefault("cover", {})["theme"] = body["theme"]
             if isinstance(body.get("cover"), dict):
-                ep_data.setdefault("cover", {}).update(body["cover"])
+                cover_upd = dict(body["cover"])
+                comp = cover_upd.pop("compare", "__MISSING__")
+                ep_data.setdefault("cover", {}).update(cover_upd)
+                if comp is None:
+                    ep_data["cover"].pop("compare", None)
+                elif isinstance(comp, dict) and any(str(v or "").strip() for v in comp.values()):
+                    ep_data["cover"]["compare"] = {
+                        "before_label": str(comp.get("before_label") or ""),
+                        "before_value": str(comp.get("before_value") or ""),
+                        "after_label": str(comp.get("after_label") or ""),
+                        "after_value": str(comp.get("after_value") or ""),
+                    }
             if isinstance(body.get("beats"), list):
                 ep_data["beats"] = body["beats"]
             ep_file.write_text(json.dumps(ep_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

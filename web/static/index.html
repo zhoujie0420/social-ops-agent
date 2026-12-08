@@ -265,6 +265,7 @@
                   <p class="card-sub">在线修改英文推文与卡片指标 → 一键 Chrome 渲染 PNG → 合规预检 → 推飞书手机复制 → 标记入库</p>
                 </div>
                 <div class="btn-row">
+                  <button id="btn-x-live-preview" class="btn btn-secondary">👁 实时预览皮肤</button>
                   <button id="btn-x-save" class="btn btn-secondary">💾 保存</button>
                   <button id="btn-x-render" class="btn btn-secondary">🎨 渲染卡片 PNG</button>
                   <button id="btn-x-check" class="btn btn-secondary">🛡️ 合规质检</button>
@@ -277,6 +278,9 @@
               <div class="grid-studio-x">
                 <div class="media-box">
                   <div class="media-label">今日数据卡片预览（1200×675@2x）</div>
+                  <div id="x-live-wrap" class="live-frame-wrap hidden">
+                    <iframe id="x-live-iframe" class="live-iframe-x" sandbox="allow-same-origin" title="X Live Card Preview"></iframe>
+                  </div>
                   <img id="x-card-img" class="card-img-x" alt="X Data Card Preview" />
                   <div id="x-card-empty" class="empty-state hidden">暂无渲染卡片，点击上方「渲染卡片 PNG」即时生成</div>
                   <div class="media-label mt-16">同行神评草稿参考（daily_drafts.md）</div>
@@ -324,6 +328,7 @@
                   <p class="card-sub">在线编辑文案与分卡大纲 → 一键渲染 900×1200@2x 图组 → 黑话与冷却质检 → 推飞书/发文 → 标记入库</p>
                 </div>
                 <div class="btn-row">
+                  <button id="btn-xhs-live-preview" class="btn btn-secondary">👁 实时预览图组</button>
                   <button id="btn-xhs-save" class="btn btn-secondary">💾 保存</button>
                   <button id="btn-xhs-render" class="btn btn-secondary">🎨 一键生成卡片 PNG</button>
                   <button id="btn-xhs-check" class="btn btn-secondary">🛡️ 合规+冷却质检</button>
@@ -337,6 +342,7 @@
               <div class="grid-studio-x">
                 <div>
                   <div class="media-label">900×1200@2x 卡片实时画廊</div>
+                  <div id="xhs-live-gallery" class="live-xhs-grid hidden"></div>
                   <div id="xhs-gallery" class="gallery-grid"></div>
                 </div>
                 <div class="form-stack">
@@ -444,13 +450,22 @@
                       <input id="dy-edit-cover2" class="text-input" type="text" />
                     </div>
                   </div>
-                  <div class="form-grid">
+                  <div class="form-grid-3">
                     <div class="form-field">
                       <label>配音音色 (Edge-TTS 轮换)</label>
                       <select id="dy-edit-voice" class="select-input">
-                        <option value="zh-CN-XiaoxiaoNeural">晓晓 (zh-CN-XiaoxiaoNeural · 自然女声)</option>
-                        <option value="zh-CN-YunxiNeural">云希 (zh-CN-YunxiNeural · 轻快男声)</option>
-                        <option value="zh-CN-YunjianNeural">云健 (zh-CN-YunjianNeural · 稳重解说)</option>
+                        <option value="zh-CN-XiaoxiaoNeural">晓晓 (自然女声)</option>
+                        <option value="zh-CN-YunxiNeural">云希 (轻快男声)</option>
+                        <option value="zh-CN-YunjianNeural">云健 (稳重解说)</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label>口播语速 Preset</label>
+                      <select id="dy-edit-rate" class="select-input">
+                        <option value="+15%">+15% · 沉稳解说</option>
+                        <option value="+22%">+22% · 标准节奏</option>
+                        <option value="+28%">+28% · 爆款快节奏 (推荐)</option>
+                        <option value="+35%">+35% · 极速信息流</option>
                       </select>
                     </div>
                     <div class="form-field">
@@ -459,6 +474,17 @@
                         <option value="dark">科技暗黑风 (dark)</option>
                         <option value="editorial">报刊编辑风 (editorial)</option>
                       </select>
+                    </div>
+                  </div>
+                  <div class="compare-box">
+                    <label class="checkbox-inline">
+                      <input id="dy-compare-enabled" type="checkbox" /> 启用封面双栏前后对比卡片 (cover.compare)
+                    </label>
+                    <div id="dy-compare-fields" class="form-grid-4 hidden" style="margin-top:8px;">
+                      <input id="dy-cmp-before-lbl" class="text-input" type="text" placeholder="对比前标签 (如 人工)" />
+                      <input id="dy-cmp-before-val" class="text-input" type="text" placeholder="对比前数值 (如 2小时)" />
+                      <input id="dy-cmp-after-lbl" class="text-input" type="text" placeholder="对比后标签 (如 AI实测)" />
+                      <input id="dy-cmp-after-val" class="text-input" type="text" placeholder="对比后数值 (如 18秒)" />
                     </div>
                   </div>
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">

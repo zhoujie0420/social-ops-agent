@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [0.9.0] - 2026-12-08
+- Added zero-disk-write instant HTML card preview (`POST /api/studio/preview-html`, `renderer.build_x_card_html`, `renderer.build_xhs_slides_html`) inside X and Xiaohongshu Studios with live skin-swatch auto-refresh.
+- Added Douyin Edge-TTS speaking rate preset selector (`+15%` / `+22%` / `+28%` / `+35%`) synced with live duration estimation, plus `cover.compare` side-by-side comparison card toggle in Douyin Studio UI.
+- Fixed Douyin Edge-TTS `.venv` resolution inside custom Multi-Brand Workspaces (falling back to primary `runtime/douyin/.venv`).
+
 ## [0.8.0] - 2026-12-08
 - Added zero-dependency safe offline stdio **MCP Server** (`core/mcp_server.py`, `agent_cli.py mcp`, `docs/MCP.md`).
 - Added sanitized workspace backup ZIP export (`GET /api/workspaces/export`) and non-default workspace deletion (`POST /api/workspaces/delete`).

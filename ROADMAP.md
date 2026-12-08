@@ -8,8 +8,8 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v0.6**: Cross-platform Content Calendar, Markdown/CSV Report Export, One-Click Auto-Render Dispatch, `unittest` + CI pipeline.
 - [x] **v0.7**: `AGPL-3.0` + `COMMERCIAL_LICENSE.md` Open-Core licensing, Multi-Brand Workspace isolation, 13 visual template skins.
 - [x] **v0.8**: Safe offline stdio MCP server (`core/mcp_server.py`), workspace backup ZIP/delete, Douyin beat editor + live duration gauge, `agent_cli.py maintain`, full OSS docs sync.
+- [x] **v0.9**: Instant live HTML card preview inside X & Xiaohongshu Studios (`POST /api/studio/preview-html`), Douyin TTS speed preset (`+15%`–`+35%`) & cover comparison toggle (`cover.compare`), plus multi-workspace Edge-TTS `.venv` fallback fix.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v0.9 — Interactive Light-Mode & Card Live Preview Parity**: Add live instant HTML iframe preview inside X/XHS Studios before running headless Chrome PNG export + visual regression smoke tests in `tests/`.
-- [ ] **v0.9 — Douyin BGM & Speed Preset Controls**: Expose Edge-TTS speaking rate (`+15%` to `+35%`) and cover comparison toggle (`cover.compare`) in Douyin Studio UI.
-- [ ] **v1.0 — End-to-End Docker Healthcheck & CLI Release Tagging**: Add `HEALTHCHECK` to `Dockerfile`, automated version tag release notes, and Playwright/UI smoke verification against `--demo`.
+- [ ] **v1.0 — End-to-End Docker Healthcheck & CLI Version/Release Tooling**: Add `HEALTHCHECK` to `Dockerfile`, `agent_cli.py version`, and automated release notes helper.
+- [ ] **v1.0 — Creator Studio Bulk Compliance Auto-Fix & Template Export**: Support saving custom X/XHS card presets per brand workspace (`workspace_templates.json`).
