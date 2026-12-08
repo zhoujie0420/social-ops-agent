@@ -916,6 +916,80 @@ html, body {
 [data-theme="light"] .chip-xiaohongshu { color: #be123c; }
 [data-theme="light"] .chip-douyin { color: #6d28d9; }
 
+.workspace-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ws-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-row .select-input {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.ws-create-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.ws-create-box .text-input {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.skin-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.skin-chip.active {
+  border-color: var(--primary);
+  color: var(--text);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.skin-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+}
+
 @media (max-width: 980px) {
   .app-shell { flex-direction: column; }
   .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }

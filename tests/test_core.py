@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, router, state_db  # noqa: E402
+from core import guardrails, notifier, renderer, router, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -243,6 +243,18 @@ class TestDemoServerHTTP(unittest.TestCase):
         self.assertIn("attachment", headers_csv.get("Content-Disposition", ""))
         self.assertIn("Platform,Status,Format", raw_csv.decode("utf-8"))
 
+        st_ws, _, raw_ws = self._get("/api/workspaces")
+        self.assertEqual(st_ws, 200)
+        ws = json.loads(raw_ws.decode("utf-8"))
+        self.assertGreaterEqual(len(ws["workspaces"]), 3)
+
+        st_tpl, _, raw_tpl = self._get("/api/templates")
+        self.assertEqual(st_tpl, 200)
+        tpl = json.loads(raw_tpl.decode("utf-8"))
+        self.assertEqual(len(tpl["x"]), 3)
+        self.assertEqual(len(tpl["xiaohongshu"]), 8)
+        self.assertEqual(len(tpl["douyin"]), 2)
+
         for bad_url in ("/api/accounts/config", "/api/calendar/schedule"):
             method = "PUT" if "accounts" in bad_url else "POST"
             req = urllib.request.Request(
@@ -255,6 +267,49 @@ class TestDemoServerHTTP(unittest.TestCase):
                 self.opener.open(req, timeout=5)
             self.assertEqual(ctx.exception.code, 403)
             ctx.exception.close()
+
+
+class TestWorkspacesAndTemplates(unittest.TestCase):
+    def test_workspace_isolation_and_restore(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base_rt = Path(td) / "runtime"
+            def_cfg = Path(td) / "accounts.local.yaml"
+            reg_path = base_rt / "workspaces.json"
+
+            orig_base = workspaces.BASE_RUNTIME_DIR
+            orig_def_cfg = workspaces.DEFAULT_CONFIG_PATH
+            orig_reg = workspaces.REGISTRY_PATH
+            workspaces.BASE_RUNTIME_DIR = base_rt
+            workspaces.DEFAULT_CONFIG_PATH = def_cfg
+            workspaces.REGISTRY_PATH = reg_path
+            try:
+                created = workspaces.create_workspace("brand-alpha", "Alpha Brand")
+                self.assertEqual(created["slug"], "brand-alpha")
+                reg = workspaces.switch_workspace("brand-alpha")
+                self.assertEqual(reg["active"], "brand-alpha")
+                self.assertEqual(server.RUNTIME_ROOT, (base_rt / "workspaces" / "brand-alpha").resolve())
+                self.assertTrue((base_rt / "workspaces" / "brand-alpha" / "state.db").exists())
+            finally:
+                workspaces.BASE_RUNTIME_DIR = orig_base
+                workspaces.DEFAULT_CONFIG_PATH = orig_def_cfg
+                workspaces.REGISTRY_PATH = orig_reg
+                workspaces.apply_active_workspace()
+
+    def test_template_catalog_and_dark_xhs_html(self) -> None:
+        cat = renderer.get_template_catalog()
+        self.assertEqual(len(cat["x"]), 3)
+        self.assertEqual(len(cat["xiaohongshu"]), 8)
+        self.assertEqual(len(cat["douyin"]), 2)
+        html_doc = renderer._build_xhs_slide_html(
+            renderer.XHS_THEMES["memo_dark"],
+            is_cover=False,
+            title="深夜复盘笔记",
+            text="少堆套话，多写实操细节。",
+            index=2,
+            total=3,
+            footer_tag="Demo",
+        )
+        self.assertIn("rgba(255,255,255,0.12)", html_doc)
 
 
 if __name__ == "__main__":

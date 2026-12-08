@@ -557,6 +557,7 @@ def save_x_draft_files(draft: dict[str, Any]) -> dict[str, Any]:
         "main_post": str(draft.get("main_post") or "").strip(),
         "cn_note": str(draft.get("cn_note") or "").strip(),
         "card_headline": str(draft.get("card_headline") or "").strip(),
+        "card_style": str(draft.get("card_style") or "terminal_dark").strip(),
         "eyebrow": str(draft.get("eyebrow") or "").strip(),
         "badge": str(draft.get("badge") or "").strip(),
         "desk_note": str(draft.get("desk_note") or "").strip(),

@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, renderer, router, state_db  # noqa: E402
+from core import guardrails, notifier, renderer, router, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -401,6 +401,17 @@ def _demo_llm_status_payload() -> dict[str, Any]:
         "masked_key": "••••demo",
         "env_override": False,
         "presets": router.PROVIDER_PRESETS,
+    }
+
+
+def _demo_workspaces_payload() -> dict[str, Any]:
+    return {
+        "active": "default",
+        "workspaces": [
+            {"slug": "default", "name": "主力 AI 矩阵 (Default)", "description": "主账号矩阵运行时"},
+            {"slug": "brand-coffee", "name": "独立咖啡品牌代运营", "description": "线下门店私域与小红书种草"},
+            {"slug": "brand-saas", "name": "出海 SaaS 官方号", "description": "X 英文增长与短视频测评"},
+        ],
     }
 
 
@@ -923,6 +934,10 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, _get_overview_payload())
         elif path == "/api/setup/status":
             self._send_json(200, _get_setup_status_payload())
+        elif path == "/api/workspaces":
+            self._send_json(200, _demo_workspaces_payload() if FORCE_DEMO_MODE else workspaces.list_workspaces())
+        elif path == "/api/templates":
+            self._send_json(200, renderer.get_template_catalog())
         elif path == "/api/calendar":
             month = (qs.get("month") or [datetime.now().strftime("%Y-%m")])[0].strip() or None
             plat = (qs.get("platform") or [""])[0].strip().lower() or None
@@ -1289,6 +1304,31 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                         obj["status"] = "published"
                         p_draft.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             self._send_json(200, res)
+        elif path == "/api/workspaces":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                entry = workspaces.create_workspace(
+                    slug=str(body.get("slug") or ""),
+                    name=str(body.get("name") or ""),
+                    description=str(body.get("description") or ""),
+                )
+                reg = workspaces.switch_workspace(entry["slug"])
+                self._send_json(200, {"ok": True, "created": entry, **reg})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/workspaces/switch":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                reg = workspaces.switch_workspace(str(body.get("slug") or "default"))
+                self._send_json(200, {"ok": True, **reg})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
         else:
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
@@ -1406,8 +1446,10 @@ def run_server(host: str = "127.0.0.1", port: int = 8787, demo_mode: bool = Fals
     global FORCE_DEMO_MODE
     if demo_mode:
         FORCE_DEMO_MODE = True
-    if not FORCE_DEMO_MODE and not state_db.DEFAULT_DB_PATH.exists():
-        state_db.ingest_all()
+    if not FORCE_DEMO_MODE:
+        workspaces.apply_active_workspace()
+        if not state_db.DEFAULT_DB_PATH.exists():
+            state_db.ingest_all()
     httpd = ThreadingHTTPServer((host, port), WorkbenchHandler)
     mode_tag = " [DEMO MODE]" if FORCE_DEMO_MODE else ""
     print(f"Social Ops Workbench{mode_tag} running at http://{host}:{port}", flush=True)

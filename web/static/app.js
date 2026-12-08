@@ -11,6 +11,8 @@ const state = {
   llmStatus: null,
   notifyStatus: null,
   setupStatus: null,
+  workspaces: null,
+  templates: null,
   calendar: null,
   calMonth: new Date().toISOString().slice(0, 7),
   calPlat: "all",
@@ -225,8 +227,10 @@ function renderDrafts() {
   document.getElementById("x-draft-status").textContent = xd.status || "draft";
   document.getElementById("x-edit-main").value = xd.main_post || "";
   document.getElementById("x-edit-headline").value = xd.card_headline || "";
+  document.getElementById("x-edit-style").value = xd.card_style || "terminal_dark";
   document.getElementById("x-edit-note").value = xd.desk_note || xd.cn_note || "";
   document.getElementById("x-edit-metrics").value = JSON.stringify(xd.card_metrics || [], null, 2);
+  renderSkinSwatches();
 
   const xImg = document.getElementById("x-card-img");
   const xEmpty = document.getElementById("x-card-empty");
@@ -355,6 +359,7 @@ function collectXDraftForm() {
     ...existing,
     main_post: document.getElementById("x-edit-main").value.trim(),
     card_headline: document.getElementById("x-edit-headline").value.trim(),
+    card_style: document.getElementById("x-edit-style").value || "terminal_dark",
     desk_note: document.getElementById("x-edit-note").value.trim(),
     cn_note: document.getElementById("x-edit-note").value.trim(),
     card_metrics: Array.isArray(metrics) ? metrics : [],
@@ -1420,6 +1425,97 @@ document.getElementById("cal-table-body").addEventListener("click", async (e) =>
   }
 });
 
+// Workspaces & Visual Skin Swatches
+function renderWorkspaces() {
+  const ws = state.workspaces;
+  if (!ws) return;
+  const sel = document.getElementById("ws-select");
+  sel.innerHTML = (ws.workspaces || []).map(
+    (w) => `<option value="${esc(w.slug)}">${esc(w.name)} (${esc(w.slug)})</option>`
+  ).join("");
+  sel.value = ws.active || "default";
+}
+
+function renderSkinSwatches() {
+  const t = state.templates;
+  if (!t) return;
+  const xCur = document.getElementById("x-edit-style").value || "terminal_dark";
+  document.getElementById("x-skin-swatches").innerHTML = (t.x || []).map((s) => `
+    <button type="button" class="skin-chip ${s.id === xCur ? "active" : ""}" data-skin-plat="x" data-skin-id="${esc(s.id)}">
+      <span class="skin-dot" style="background:${esc(s.bg)}; border-color:${esc(s.accent)};"></span>
+      <span>${esc(s.label)}</span>
+    </button>
+  `).join("");
+
+  const xhsCur = document.getElementById("xhs-edit-format").value || "life_comic";
+  document.getElementById("xhs-skin-swatches").innerHTML = (t.xiaohongshu || []).map((s) => `
+    <button type="button" class="skin-chip ${s.id === xhsCur ? "active" : ""}" data-skin-plat="xiaohongshu" data-skin-id="${esc(s.id)}">
+      <span class="skin-dot" style="background:${esc(s.bg)}; border-color:${esc(s.accent)};"></span>
+      <span>${esc(s.label)}</span>
+    </button>
+  `).join("");
+}
+
+document.addEventListener("click", (e) => {
+  const chip = e.target.closest(".skin-chip");
+  if (!chip) return;
+  const plat = chip.dataset.skinPlat;
+  const id = chip.dataset.skinId;
+  if (plat === "x") {
+    document.getElementById("x-edit-style").value = id;
+  } else if (plat === "xiaohongshu") {
+    document.getElementById("xhs-edit-format").value = id;
+  }
+  renderSkinSwatches();
+});
+
+document.getElementById("x-edit-style").addEventListener("change", renderSkinSwatches);
+document.getElementById("xhs-edit-format").addEventListener("change", renderSkinSwatches);
+
+document.getElementById("ws-select").addEventListener("change", async (e) => {
+  const slug = e.target.value;
+  try {
+    await api("/api/workspaces/switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug }),
+    });
+    state.selectedEp = null;
+    state.currentTask = null;
+    await loadAll();
+    showToast(`✅ 已切换至工作区：${slug}`);
+  } catch (err) {
+    renderWorkspaces();
+    showToast(`切换失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-ws-new").addEventListener("click", () => {
+  document.getElementById("ws-create-box").classList.toggle("hidden");
+});
+
+document.getElementById("btn-ws-create").addEventListener("click", async () => {
+  const slug = document.getElementById("ws-new-slug").value.trim();
+  const name = document.getElementById("ws-new-name").value.trim();
+  if (!slug) return showToast("请输入工作区英文标识 (slug)");
+  try {
+    await api("/api/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug, name: name || slug }),
+    });
+    document.getElementById("ws-new-slug").value = "";
+    document.getElementById("ws-new-name").value = "";
+    document.getElementById("ws-create-box").classList.add("hidden");
+    state.selectedEp = null;
+    state.currentTask = null;
+    await loadAll();
+    showToast(`✅ 已创建并切换到新工作区：${slug}`);
+  } catch (err) {
+    showToast(`创建失败：${err.message}`);
+  }
+});
+
 // Sync button
 document.getElementById("btn-sync").addEventListener("click", async () => {
   await api("/api/sync", { method: "POST" });
@@ -1430,7 +1526,7 @@ document.getElementById("btn-sync").addEventListener("click", async () => {
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData] = await Promise.all([
+  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, tplData] = await Promise.all([
     api("/api/overview"),
     api("/api/drafts"),
     api("/api/hot-topics"),
@@ -1440,6 +1536,8 @@ async function loadAll() {
     api("/api/setup/status"),
     api("/api/tasks"),
     api(`/api/calendar?${calQs.toString()}`),
+    api("/api/workspaces"),
+    api("/api/templates"),
   ]);
   state.overview = overview;
   state.drafts = drafts;
@@ -1449,9 +1547,13 @@ async function loadAll() {
   state.setupStatus = setupStatus;
   state.tasks = tasksData.tasks || [];
   state.calendar = calData;
+  state.workspaces = wsData;
+  state.templates = tplData;
 
+  renderWorkspaces();
   renderOverview();
   renderDrafts();
+  renderSkinSwatches();
   renderCalendar();
   renderHotTopics();
   renderPolicyForm();

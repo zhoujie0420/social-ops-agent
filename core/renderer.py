@@ -87,10 +87,75 @@ def render_html_to_png(html_path: Path, out_png: Path, width: int, height: int, 
     return out_png
 
 
+X_THEMES: dict[str, dict[str, Any]] = {
+    "terminal_dark": {
+        "label": "华尔街暗黑终端",
+        "bg": "#0B0F17",
+        "canvas_bg": (
+            "radial-gradient(900px 420px at 88% -10%, rgba(56,189,248,0.12), transparent 60%), "
+            "radial-gradient(700px 360px at 10% 110%, rgba(245,158,11,0.09), transparent 60%), #0B0F17"
+        ),
+        "fg": "#F8FAFC",
+        "card_bg": "rgba(17,24,39,0.74)",
+        "card_border": "rgba(255,255,255,0.08)",
+        "muted": "#94A3B8",
+        "sub_fg": "#CBD5E1",
+        "accent": "#38BDF8",
+        "badge_bg": "rgba(255,255,255,0.04)",
+        "badge_fg": "#CBD5E1",
+        "value_fg": "#FFFFFF",
+        "footer_border": "rgba(255,255,255,0.08)",
+        "tag_fg": {"cyan": "#7DD3FC", "amber": "#FBBF24", "emerald": "#34D399", "rose": "#FDA4AF"},
+        "tag_bg": {"cyan": "rgba(56,189,248,0.14)", "amber": "rgba(245,158,11,0.14)", "emerald": "rgba(16,185,129,0.14)", "rose": "rgba(251,113,133,0.14)"},
+    },
+    "editorial_paper": {
+        "label": "财经报刊编辑风",
+        "bg": "#FAF6EE",
+        "canvas_bg": "#FAF6EE",
+        "fg": "#111827",
+        "card_bg": "#FFFFFF",
+        "card_border": "#111827",
+        "muted": "#4B5563",
+        "sub_fg": "#374151",
+        "accent": "#DC2626",
+        "badge_bg": "#FEE2E2",
+        "badge_fg": "#991B1B",
+        "value_fg": "#0F172A",
+        "footer_border": "#D1D5DB",
+        "tag_fg": {"cyan": "#1D4ED8", "amber": "#B45309", "emerald": "#047857", "rose": "#BE123C"},
+        "tag_bg": {"cyan": "#DBEAFE", "amber": "#FEF3C7", "emerald": "#D1FAE5", "rose": "#FFE4E6"},
+    },
+    "clean_saas": {
+        "label": "极简白底 SaaS",
+        "bg": "#FFFFFF",
+        "canvas_bg": (
+            "radial-gradient(900px 420px at 90% 0%, rgba(79,70,229,0.08), transparent 60%), #FFFFFF"
+        ),
+        "fg": "#0F172A",
+        "card_bg": "#F8FAFC",
+        "card_border": "#E2E8F0",
+        "muted": "#64748B",
+        "sub_fg": "#334155",
+        "accent": "#4F46E5",
+        "badge_bg": "#EEF2FF",
+        "badge_fg": "#4338CA",
+        "value_fg": "#0F172A",
+        "footer_border": "#E2E8F0",
+        "tag_fg": {"cyan": "#0369A1", "amber": "#B45309", "emerald": "#047857", "rose": "#BE123C"},
+        "tag_bg": {"cyan": "#E0F2FE", "amber": "#FEF3C7", "emerald": "#D1FAE5", "rose": "#FFE4E6"},
+    },
+}
+
+
 def render_x_card(draft_data: dict[str, Any]) -> dict[str, Any]:
-    """Render 1200x675@2x Wall-Street dark-mode card HTML & PNG into runtime/x/."""
+    """Render 1200x675@2x card HTML & PNG into runtime/x/ with selectable theme skin."""
     x_dir = RUNTIME_DIR / "x"
     x_dir.mkdir(parents=True, exist_ok=True)
+
+    style_id = str(draft_data.get("card_style") or "terminal_dark").strip()
+    if style_id not in X_THEMES:
+        style_id = "terminal_dark"
+    theme = X_THEMES[style_id]
 
     today_str = datetime.now().strftime("%b %-d, %Y").upper()
     eyebrow = str(draft_data.get("eyebrow") or f"MACRO & AI DESK · {today_str}")
@@ -136,43 +201,40 @@ def render_x_card(draft_data: dict[str, Any]) -> dict[str, Any]:
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   html, body {{
     width: 1200px; height: 675px; overflow: hidden;
-    background: #0B0F17; color: #F3F6FA;
+    background: {theme['bg']}; color: {theme['fg']};
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
     -webkit-font-smoothing: antialiased;
   }}
   .canvas {{
     width: 1200px; height: 675px; padding: 46px 54px 40px;
     display: flex; flex-direction: column; justify-content: space-between;
-    background:
-      radial-gradient(900px 420px at 88% -10%, rgba(56,189,248,0.12), transparent 60%),
-      radial-gradient(700px 360px at 10% 110%, rgba(245,158,11,0.09), transparent 60%),
-      #0B0F17;
-    border: 1px solid rgba(255,255,255,0.06);
+    background: {theme['canvas_bg']};
+    border: 1px solid {theme['card_border']};
   }}
   .header {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }}
-  .eyebrow {{ font-size: 13px; font-weight: 700; letter-spacing: 2.2px; text-transform: uppercase; color: #38BDF8; margin-bottom: 10px; }}
-  .title {{ font-size: 38px; font-weight: 800; letter-spacing: -0.8px; line-height: 1.15; color: #F8FAFC; }}
-  .badge {{ display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); font-size: 13px; font-weight: 600; color: #CBD5E1; white-space: nowrap; }}
-  .dot {{ width: 8px; height: 8px; border-radius: 50%; background: #38BDF8; }}
+  .eyebrow {{ font-size: 13px; font-weight: 700; letter-spacing: 2.2px; text-transform: uppercase; color: {theme['accent']}; margin-bottom: 10px; }}
+  .title {{ font-size: 38px; font-weight: 800; letter-spacing: -0.8px; line-height: 1.15; color: {theme['fg']}; }}
+  .badge {{ display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: {theme['badge_bg']}; border: 1px solid {theme['card_border']}; font-size: 13px; font-weight: 600; color: {theme['badge_fg']}; white-space: nowrap; }}
+  .dot {{ width: 8px; height: 8px; border-radius: 50%; background: {theme['accent']}; }}
   .grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; margin: 26px 0; }}
-  .card {{ background: rgba(17,24,39,0.74); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 26px 30px; display: flex; flex-direction: column; justify-content: space-between; min-height: 186px; position: relative; overflow: hidden; }}
+  .card {{ background: {theme['card_bg']}; border: 1.5px solid {theme['card_border']}; border-radius: 16px; padding: 26px 30px; display: flex; flex-direction: column; justify-content: space-between; min-height: 186px; position: relative; overflow: hidden; }}
   .card::before {{ content: ""; position: absolute; top: 0; left: 0; width: 4px; height: 100%; }}
   .card.amber::before {{ background: #F59E0B; }}
   .card.cyan::before {{ background: #38BDF8; }}
   .card.emerald::before {{ background: #10B981; }}
   .card.rose::before {{ background: #FB7185; }}
   .card-top {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
-  .label {{ font-size: 13px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: #94A3B8; }}
+  .label {{ font-size: 13px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: {theme['muted']}; }}
   .tag {{ font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 6px; }}
-  .tag.amber {{ background: rgba(245,158,11,0.14); color: #FBBF24; }}
-  .tag.cyan {{ background: rgba(56,189,248,0.14); color: #7DD3FC; }}
-  .tag.emerald {{ background: rgba(16,185,129,0.14); color: #34D399; }}
-  .tag.rose {{ background: rgba(251,113,133,0.14); color: #FDA4AF; }}
-  .value {{ font-size: 52px; font-weight: 800; letter-spacing: -1.4px; line-height: 1.05; color: #FFFFFF; margin: 10px 0 8px; font-variant-numeric: tabular-nums; }}
-  .sub {{ font-size: 15px; font-weight: 500; color: #CBD5E1; }}
-  .footer {{ display: flex; justify-content: space-between; align-items: center; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08); gap: 16px; }}
-  .takeaway {{ font-size: 15px; color: #CBD5E1; }}
-  .handle {{ font-size: 15px; font-weight: 700; color: #64748B; white-space: nowrap; }}
+  .tag.amber {{ background: {theme['tag_bg']['amber']}; color: {theme['tag_fg']['amber']}; }}
+  .tag.cyan {{ background: {theme['tag_bg']['cyan']}; color: {theme['tag_fg']['cyan']}; }}
+  .tag.emerald {{ background: {theme['tag_bg']['emerald']}; color: {theme['tag_fg']['emerald']}; }}
+  .tag.rose {{ background: {theme['tag_bg']['rose']}; color: {theme['tag_fg']['rose']}; }}
+  .value {{ font-size: 52px; font-weight: 800; letter-spacing: -1.4px; line-height: 1.05; color: {theme['value_fg']}; margin: 10px 0 8px; font-variant-numeric: tabular-nums; }}
+  .sub {{ font-size: 15px; font-weight: 500; color: {theme['sub_fg']}; }}
+  .footer {{ display: flex; justify-content: space-between; align-items: center; padding-top: 18px; border-top: 1px solid {theme['footer_border']}; gap: 16px; }}
+  .takeaway {{ font-size: 15px; color: {theme['sub_fg']}; }}
+  .handle {{ font-size: 15px; font-weight: 700; color: {theme['muted']}; white-space: nowrap; }}
 </style>
 </head>
 <body>
@@ -202,14 +264,16 @@ def render_x_card(draft_data: dict[str, Any]) -> dict[str, Any]:
     render_html_to_png(html_path, png_path, width=1200, height=675, scale=2)
     return {
         "ok": True,
+        "card_style": style_id,
         "html_path": str(html_path),
         "png_path": str(png_path),
         "card_url": "/media/x/x_card.png",
     }
 
 
-XHS_THEMES: dict[str, dict[str, str]] = {
+XHS_THEMES: dict[str, dict[str, Any]] = {
     "life_comic": {
+        "label": "日常漫画风",
         "bg": "#FAF7F0",
         "card_bg": "#FFFFFF",
         "fg": "#1F1D1A",
@@ -219,6 +283,7 @@ XHS_THEMES: dict[str, dict[str, str]] = {
         "tag": "日常切片 · 漫画风",
     },
     "community_chat": {
+        "label": "广场茶话会",
         "bg": "#F9F6EE",
         "card_bg": "#FFFDF8",
         "fg": "#1A1917",
@@ -228,6 +293,7 @@ XHS_THEMES: dict[str, dict[str, str]] = {
         "tag": "广场茶话会",
     },
     "honest_review": {
+        "label": "真实踩坑实测",
         "bg": "#F5F7FA",
         "card_bg": "#FFFFFF",
         "fg": "#111827",
@@ -237,6 +303,7 @@ XHS_THEMES: dict[str, dict[str, str]] = {
         "tag": "真实踩坑实测",
     },
     "opinion_note": {
+        "label": "生活碎碎念",
         "bg": "#F6F3EC",
         "card_bg": "#FAF8F2",
         "fg": "#24211D",
@@ -246,6 +313,7 @@ XHS_THEMES: dict[str, dict[str, str]] = {
         "tag": "生活碎碎念",
     },
     "light_infographic": {
+        "label": "轻量化清单",
         "bg": "#F7F8FA",
         "card_bg": "#FFFFFF",
         "fg": "#111827",
@@ -254,11 +322,73 @@ XHS_THEMES: dict[str, dict[str, str]] = {
         "font": '"PingFang SC", -apple-system, sans-serif',
         "tag": "下班后生活清单",
     },
+    "vs_compare": {
+        "label": "红蓝对比测评",
+        "bg": "#FFFFFF",
+        "card_bg": "#F8FAFC",
+        "fg": "#0F172A",
+        "muted": "#475569",
+        "accent": "#DC2626",
+        "font": '"PingFang SC", -apple-system, sans-serif',
+        "tag": "实测对比卡",
+    },
+    "memo_dark": {
+        "label": "深夜备忘录暗黑",
+        "is_dark": True,
+        "bg": "#12141A",
+        "card_bg": "#1C2029",
+        "fg": "#F8FAFC",
+        "muted": "#94A3B8",
+        "accent": "#F59E0B",
+        "font": '"PingFang SC", -apple-system, sans-serif',
+        "tag": "深夜复盘备忘",
+    },
+    "magazine_cream": {
+        "label": "极简杂志奶油",
+        "bg": "#F7F2E9",
+        "card_bg": "#FFFDF9",
+        "fg": "#1F2937",
+        "muted": "#6B7280",
+        "accent": "#166534",
+        "font": '"Songti SC", "STSong", Georgia, serif',
+        "tag": "杂志刊物风",
+    },
 }
 
 
+def get_template_catalog() -> dict[str, list[dict[str, str]]]:
+    """Return all available visual skins across X, Xiaohongshu, and Douyin."""
+    return {
+        "x": [
+            {
+                "id": k,
+                "label": v["label"],
+                "bg": v["bg"],
+                "fg": v["fg"],
+                "accent": v["accent"],
+            }
+            for k, v in X_THEMES.items()
+        ],
+        "xiaohongshu": [
+            {
+                "id": k,
+                "label": v["label"],
+                "bg": v["bg"],
+                "fg": v["fg"],
+                "accent": v["accent"],
+                "tag": v["tag"],
+            }
+            for k, v in XHS_THEMES.items()
+        ],
+        "douyin": [
+            {"id": "dark", "label": "科技暗黑风", "bg": "#060913", "fg": "#F8FAFC", "accent": "#38BDF8"},
+            {"id": "editorial", "label": "报刊编辑风", "bg": "#FAF6EE", "fg": "#111827", "accent": "#DC2626"},
+        ],
+    }
+
+
 def _build_xhs_slide_html(
-    theme: dict[str, str],
+    theme: dict[str, Any],
     *,
     is_cover: bool,
     title: str,
@@ -267,6 +397,7 @@ def _build_xhs_slide_html(
     total: int,
     footer_tag: str,
 ) -> str:
+    border_col = "rgba(255,255,255,0.12)" if theme.get("is_dark") else "rgba(0,0,0,0.08)"
     safe_title = html.escape(title)
     paragraphs = [p.strip() for p in text.splitlines() if p.strip()]
     body_blocks = "\n".join(
@@ -321,13 +452,13 @@ def _build_xhs_slide_html(
   .slide-title {{ font-size: 46px; font-weight: 800; line-height: 1.3; }}
   .para-stack {{ display: flex; flex-direction: column; gap: 22px; }}
   .para-card {{
-    background: {theme['card_bg']}; border: 2px solid rgba(0,0,0,0.08);
+    background: {theme['card_bg']}; border: 2px solid {border_col};
     border-left: 8px solid {theme['accent']}; border-radius: 20px;
     padding: 30px 34px; font-size: 31px; line-height: 1.65;
   }}
   .footer {{
     display: flex; justify-content: space-between; align-items: center;
-    padding-top: 26px; border-top: 2px solid rgba(0,0,0,0.08);
+    padding-top: 26px; border-top: 2px solid {border_col};
     font-size: 24px; color: {theme['muted']}; font-weight: 600;
   }}
 </style>

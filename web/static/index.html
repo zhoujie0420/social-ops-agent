@@ -18,6 +18,19 @@
         </div>
       </div>
 
+      <div class="workspace-box">
+        <div class="ws-label">当前品牌工作区 (Workspace)</div>
+        <div class="ws-row">
+          <select id="ws-select" class="select-input"></select>
+          <button id="btn-ws-new" class="btn btn-ghost" title="新建客户/品牌工作区">＋</button>
+        </div>
+        <div id="ws-create-box" class="ws-create-box hidden">
+          <input id="ws-new-slug" class="text-input" type="text" placeholder="英文标识如 brand-coffee" />
+          <input id="ws-new-name" class="text-input" type="text" placeholder="显示名称如 独立咖啡品牌" />
+          <button id="btn-ws-create" class="btn btn-primary" style="width:100%;">创建并切换</button>
+        </div>
+      </div>
+
       <nav class="nav" id="sidebar-nav">
         <button class="nav-item active" data-view="overview">
           <span class="nav-dot"></span>总览看板
@@ -276,9 +289,18 @@
                       <input id="x-edit-headline" class="text-input" type="text" placeholder="Macro Tape vs. Thin Depth" />
                     </div>
                     <div class="form-field">
-                      <label>中文备忘 / 底部 Desk Note</label>
-                      <input id="x-edit-note" class="text-input" type="text" placeholder="Balance sheets beat hype..." />
+                      <label>卡片视觉皮肤 (Card Skin)</label>
+                      <select id="x-edit-style" class="select-input">
+                        <option value="terminal_dark">terminal_dark · 华尔街暗黑终端</option>
+                        <option value="editorial_paper">editorial_paper · 财经报刊编辑风</option>
+                        <option value="clean_saas">clean_saas · 极简白底 SaaS</option>
+                      </select>
                     </div>
+                  </div>
+                  <div id="x-skin-swatches" class="skin-swatches"></div>
+                  <div class="form-field">
+                    <label>中文备忘 / 底部 Desk Note</label>
+                    <input id="x-edit-note" class="text-input" type="text" placeholder="Balance sheets beat hype..." />
                   </div>
                   <div class="form-field">
                     <label>卡片 4 项数据指标（JSON 数组：label / tag / value / sub）</label>
@@ -316,13 +338,16 @@
                 <div class="form-stack">
                   <div class="form-grid">
                     <div class="form-field">
-                      <label>视觉版式 (format_id)</label>
+                      <label>视觉版式与皮肤 (8 套模板可选)</label>
                       <select id="xhs-edit-format" class="select-input">
                         <option value="life_comic">life_comic（日常手绘涂鸦风）</option>
                         <option value="community_chat">community_chat（广场茶话会）</option>
                         <option value="honest_review">honest_review（真实踩坑对比卡）</option>
                         <option value="opinion_note">opinion_note（米白宋体碎碎念）</option>
                         <option value="light_infographic">light_infographic（下班清单 · 限1/5）</option>
+                        <option value="vs_compare">vs_compare（红蓝对比测评卡）</option>
+                        <option value="memo_dark">memo_dark（深夜备忘录暗黑风）</option>
+                        <option value="magazine_cream">magazine_cream（极简杂志奶油风）</option>
                       </select>
                     </div>
                     <div class="form-field">
@@ -330,6 +355,7 @@
                       <input id="xhs-edit-title" class="text-input" type="text" placeholder="<=20字生活化标题，严禁技术黑话" />
                     </div>
                   </div>
+                  <div id="xhs-skin-swatches" class="skin-swatches"></div>
                   <div class="form-field">
                     <label>笔记正文</label>
                     <textarea id="xhs-edit-body" class="textarea-input" rows="5"></textarea>
