@@ -6,6 +6,191 @@ const FONT_STACK =
   '"PingFang SC", "Hiragino Sans GB", "STHeiti", -apple-system, BlinkMacSystemFont, sans-serif';
 
 export const Cover: React.FC<{ cover: CoverData }> = ({ cover }) => {
+  const isEditorial = cover.theme === "editorial";
+
+  if (isEditorial) {
+    return (
+      <AbsoluteFill
+        style={{
+          width: 1080,
+          height: 1920,
+          background:
+            "radial-gradient(900px 680px at 85% 15%, rgba(220,38,38,0.09), transparent 60%), radial-gradient(820px 620px at 15% 85%, rgba(217,119,6,0.08), transparent 60%), #FAF6EE",
+          fontFamily: FONT_STACK,
+          color: "#111827",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundImage:
+              "linear-gradient(rgba(17,24,39,0.04) 1px, transparent 1px)",
+            backgroundSize: "100% 48px",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            top: 240,
+            left: 64,
+            right: 64,
+            bottom: 400,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            alignItems: "center",
+            textAlign: "center",
+            gap: 30,
+          }}
+        >
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "14px 32px",
+              borderRadius: 999,
+              background: "#DC2626",
+              color: "#FFFFFF",
+              fontSize: 32,
+              fontWeight: 900,
+              boxShadow: "0 10px 24px rgba(220,38,38,0.28)",
+            }}
+          >
+            {cover.tag}
+          </div>
+
+          <div
+            style={{
+              fontSize: 96,
+              fontWeight: 900,
+              lineHeight: 1.12,
+              color: "#0F172A",
+              letterSpacing: -1,
+            }}
+          >
+            {cover.title_line1}
+          </div>
+
+          <div
+            style={{
+              fontSize: 88,
+              fontWeight: 900,
+              lineHeight: 1.14,
+              color: "#DC2626",
+              padding: "8px 24px",
+              background: "rgba(254,226,226,0.75)",
+              borderRadius: 20,
+              border: "3px solid #DC2626",
+            }}
+          >
+            {cover.title_line2}
+          </div>
+
+          {cover.compare ? (
+            <div
+              style={{
+                width: "100%",
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 18,
+              }}
+            >
+              <div
+                style={{
+                  padding: "22px 20px",
+                  borderRadius: 22,
+                  background: "#FFFFFF",
+                  border: "3px solid #111827",
+                  boxShadow: "6px 6px 0px #111827",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 26, fontWeight: 800, color: "#4B5563" }}>
+                  {cover.compare.before_label}
+                </div>
+                <div style={{ fontSize: 52, fontWeight: 900, color: "#111827", lineHeight: 1.1 }}>
+                  {cover.compare.before_value}
+                </div>
+              </div>
+              <div
+                style={{
+                  padding: "22px 20px",
+                  borderRadius: 22,
+                  background: "#FEF2F2",
+                  border: "3px solid #DC2626",
+                  boxShadow: "6px 6px 0px #DC2626",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 26, fontWeight: 800, color: "#B91C1C" }}>
+                  {cover.compare.after_label}
+                </div>
+                <div style={{ fontSize: 52, fontWeight: 900, color: "#DC2626", lineHeight: 1.1 }}>
+                  {cover.compare.after_value}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {cover.stat ? (
+            <div
+              style={{
+                padding: "16px 34px",
+                borderRadius: 16,
+                background: "#111827",
+                color: "#FEF08A",
+                fontSize: 36,
+                fontWeight: 900,
+                lineHeight: 1.3,
+                boxShadow: "0 10px 24px rgba(17,24,39,0.22)",
+              }}
+            >
+              {cover.stat}
+            </div>
+          ) : null}
+
+          <div
+            style={{
+              marginTop: 4,
+              padding: "28px 36px",
+              borderRadius: 24,
+              background: "#FFFFFF",
+              border: "2.5px solid #111827",
+              boxShadow: "8px 8px 0px rgba(17,24,39,0.12)",
+              fontSize: 35,
+              fontWeight: 700,
+              color: "#1F2937",
+              lineHeight: 1.4,
+            }}
+          >
+            {cover.sub}
+          </div>
+
+          <div
+            style={{
+              padding: "10px 24px",
+              borderRadius: 12,
+              background: "rgba(17,24,39,0.08)",
+              border: "1px solid rgba(17,24,39,0.2)",
+              fontSize: 24,
+              color: "#4B5563",
+              fontWeight: 700,
+            }}
+          >
+            {cover.badge} · 热点深扒
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
   return (
     <AbsoluteFill
       style={{

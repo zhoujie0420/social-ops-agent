@@ -69,6 +69,92 @@ def _parse_notification_yaml(path: Path) -> dict[str, Any]:
     return cfg
 
 
+def _yaml_quote(value: str) -> str:
+    return (value or "").replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").strip()
+
+
+def save_notification_config(
+    *,
+    enabled: bool | None = None,
+    feishu_webhook: str | None = None,
+    wework_webhook: str | None = None,
+    wework_msg_type: str | None = None,
+    telegram_bot_token: str | None = None,
+    telegram_chat_id: str | None = None,
+    dingtalk_webhook: str | None = None,
+) -> dict[str, Any]:
+    """Persist notification config into gitignored config/accounts.local.yaml.
+
+    Blank secret fields preserve existing saved values so partial updates never wipe tokens.
+    """
+    example_path = REPO_ROOT / "config" / "accounts.example.yaml"
+    if not LOCAL_CONFIG_PATH.exists():
+        LOCAL_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if example_path.exists():
+            LOCAL_CONFIG_PATH.write_text(example_path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    existing = _parse_notification_yaml(LOCAL_CONFIG_PATH)
+    ch = existing["channels"]
+
+    final_enabled = existing["enabled"] if enabled is None else bool(enabled)
+    final_feishu = ch["feishu"].get("webhook_url", "") if (feishu_webhook is None or not feishu_webhook.strip()) else feishu_webhook.strip()
+    final_wework = ch["wework"].get("webhook_url", "") if (wework_webhook is None or not wework_webhook.strip()) else wework_webhook.strip()
+    final_wework_type = (
+        ch["wework"].get("msg_type", "markdown")
+        if (wework_msg_type is None or wework_msg_type not in ("markdown", "text"))
+        else wework_msg_type
+    )
+    final_tg_tok = ch["telegram"].get("bot_token", "") if (telegram_bot_token is None or not telegram_bot_token.strip()) else telegram_bot_token.strip()
+    final_tg_chat = ch["telegram"].get("chat_id", "") if (telegram_chat_id is None or not telegram_chat_id.strip()) else telegram_chat_id.strip()
+    final_ding = ch["dingtalk"].get("webhook_url", "") if (dingtalk_webhook is None or not dingtalk_webhook.strip()) else dingtalk_webhook.strip()
+
+    block = (
+        "notification:\n"
+        f"  enabled: {'true' if final_enabled else 'false'}\n"
+        "  channels:\n"
+        "    feishu:\n"
+        f'      webhook_url: "{_yaml_quote(final_feishu)}"\n'
+        "    wework:\n"
+        f'      webhook_url: "{_yaml_quote(final_wework)}"\n'
+        f'      msg_type: "{_yaml_quote(final_wework_type)}"\n'
+        "    telegram:\n"
+        f'      bot_token: "{_yaml_quote(final_tg_tok)}"\n'
+        f'      chat_id: "{_yaml_quote(final_tg_chat)}"\n'
+        "    dingtalk:\n"
+        f'      webhook_url: "{_yaml_quote(final_ding)}"\n'
+    )
+
+    if LOCAL_CONFIG_PATH.exists():
+        lines = LOCAL_CONFIG_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
+        out: list[str] = []
+        skip_block = False
+        replaced = False
+        for ln in lines:
+            stripped = ln.strip()
+            indent = len(ln) - len(ln.lstrip(" ")) if stripped else 999
+            if indent == 0 and stripped.startswith("notification:"):
+                out.append(block)
+                skip_block = True
+                replaced = True
+                continue
+            if skip_block:
+                if stripped and not stripped.startswith("#") and indent == 0:
+                    skip_block = False
+                    out.append(ln)
+                continue
+            out.append(ln)
+        if not replaced:
+            if out and not out[-1].endswith("\n"):
+                out.append("\n")
+            out.append("\n" + block)
+        LOCAL_CONFIG_PATH.write_text("".join(out), encoding="utf-8")
+    else:
+        LOCAL_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        LOCAL_CONFIG_PATH.write_text(block, encoding="utf-8")
+
+    return load_notification_config()
+
+
 def load_notification_config() -> dict[str, Any]:
     """Load notification config with environment variables taking strict precedence."""
     cfg = _parse_notification_yaml(LOCAL_CONFIG_PATH)

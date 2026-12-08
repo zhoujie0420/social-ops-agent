@@ -332,7 +332,7 @@ def cmd_notify(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     from web.server import run_server
 
-    run_server(host=args.host, port=args.port)
+    run_server(host=args.host, port=args.port, demo_mode=bool(getattr(args, "demo", False)))
     return 0
 
 
@@ -389,6 +389,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv = sub.add_parser("serve", help="Launch the local Web Operations Workbench UI and REST API.")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8787)
+    p_srv.add_argument("--demo", action="store_true", help="Run in read-only sanitized client demo mode.")
 
     p_route = sub.add_parser("route", help="Route 1 topic into 3 native platform drafts (Subscription brief or BYOK API).")
     p_route.add_argument("--topic", required=True)

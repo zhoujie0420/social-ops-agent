@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
+import os
 import re
 import shutil
 import sqlite3
@@ -26,9 +28,12 @@ from core import guardrails, notifier, renderer, router, state_db  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
+LOCAL_CONFIG_PATH = REPO_ROOT / "config" / "accounts.local.yaml"
+EXAMPLE_CONFIG_PATH = REPO_ROOT / "config" / "accounts.example.yaml"
 ALLOWED_MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mp3", ".wav"}
 ALLOWED_PLATFORMS = ("x", "xiaohongshu", "douyin")
 JOBS: dict[str, dict[str, Any]] = {}
+FORCE_DEMO_MODE = os.environ.get("SOCIAL_OPS_DEMO", "").strip().lower() in ("1", "true", "yes")
 
 
 def _mask_secret(value: str) -> str:
@@ -52,7 +57,429 @@ def _safe_json_load(path: Path) -> Any:
         return None
 
 
+def _svg_data_uri(svg: str) -> str:
+    b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    return f"data:image/svg+xml;base64,{b64}"
+
+
+def _parse_accounts_yaml(path: Path) -> dict[str, str]:
+    acc = {
+        "browser_profile": "Profile 2",
+        "x_handle": "@your_handle",
+        "xhs_name": "<your_xhs_name>",
+        "douyin_name": "<your_douyin_name>",
+    }
+    if not path.exists():
+        return acc
+    section = ""
+    plat = ""
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0:
+            section = stripped.rstrip(":") if stripped.endswith(":") else ""
+            plat = ""
+            continue
+        if section == "browser" and indent >= 2 and stripped.startswith("profile:") and ":" in stripped:
+            acc["browser_profile"] = notifier._strip_yaml_scalar(stripped.split(":", 1)[1])
+        elif section == "platforms":
+            if indent == 2 and stripped.endswith(":"):
+                plat = stripped[:-1].strip()
+            elif indent >= 4 and ":" in stripped:
+                k, v = stripped.split(":", 1)
+                key = k.strip()
+                val = notifier._strip_yaml_scalar(v)
+                if plat == "x" and key == "handle":
+                    acc["x_handle"] = val
+                elif plat == "xiaohongshu" and key == "account_name":
+                    acc["xhs_name"] = val
+                elif plat == "douyin" and key == "account_name":
+                    acc["douyin_name"] = val
+    return acc
+
+
+def save_accounts_config(
+    *,
+    browser_profile: str | None = None,
+    x_handle: str | None = None,
+    xhs_name: str | None = None,
+    douyin_name: str | None = None,
+) -> dict[str, str]:
+    """Safely update non-secret account profile labels in gitignored accounts.local.yaml."""
+    if not LOCAL_CONFIG_PATH.exists():
+        LOCAL_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if EXAMPLE_CONFIG_PATH.exists():
+            LOCAL_CONFIG_PATH.write_text(EXAMPLE_CONFIG_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            LOCAL_CONFIG_PATH.write_text('browser:\n  profile: "Profile 2"\n', encoding="utf-8")
+
+    lines = LOCAL_CONFIG_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
+    out: list[str] = []
+    section = ""
+    plat = ""
+    updates_done = {"profile": False, "x": False, "xiaohongshu": False, "douyin": False}
+
+    def _q(val: str) -> str:
+        return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").strip()
+
+    for ln in lines:
+        stripped = ln.strip()
+        if not stripped or stripped.startswith("#"):
+            out.append(ln)
+            continue
+        indent = len(ln) - len(ln.lstrip(" "))
+        if indent == 0:
+            section = stripped.rstrip(":") if stripped.endswith(":") else ""
+            plat = ""
+            out.append(ln)
+            continue
+        if section == "browser" and indent >= 2 and stripped.startswith("profile:") and browser_profile is not None:
+            pad = " " * indent
+            out.append(f'{pad}profile: "{_q(browser_profile)}"\n')
+            updates_done["profile"] = True
+            continue
+        if section == "platforms":
+            if indent == 2 and stripped.endswith(":"):
+                plat = stripped[:-1].strip()
+                out.append(ln)
+                continue
+            if indent >= 4 and ":" in stripped:
+                key = stripped.split(":", 1)[0].strip()
+                pad = " " * indent
+                if plat == "x" and key == "handle" and x_handle is not None:
+                    out.append(f'{pad}handle: "{_q(x_handle)}"\n')
+                    updates_done["x"] = True
+                    continue
+                if plat == "xiaohongshu" and key == "account_name" and xhs_name is not None:
+                    out.append(f'{pad}account_name: "{_q(xhs_name)}"\n')
+                    updates_done["xiaohongshu"] = True
+                    continue
+                if plat == "douyin" and key == "account_name" and douyin_name is not None:
+                    out.append(f'{pad}account_name: "{_q(douyin_name)}"\n')
+                    updates_done["douyin"] = True
+                    continue
+        out.append(ln)
+
+    LOCAL_CONFIG_PATH.write_text("".join(out), encoding="utf-8")
+    return _parse_accounts_yaml(LOCAL_CONFIG_PATH)
+
+
+def _demo_overview_payload() -> dict[str, Any]:
+    policies = {}
+    for plat in ALLOWED_PLATFORMS:
+        try:
+            policies[plat] = guardrails.load_policy(plat)
+        except Exception:
+            policies[plat] = {}
+    return {
+        "demo_mode": True,
+        "explicit_demo": FORCE_DEMO_MODE,
+        "total_items": 15,
+        "snapshots": {
+            "x": {"platform": "x", "followers": 420, "following": 38, "health_status": "Read-Only Clean", "captured_at": "2026-12-08T09:30:00+08:00"},
+            "xiaohongshu": {"platform": "xiaohongshu", "followers": 1280, "impressions_7d": 18400, "views_7d": 3420, "health_status": "ok", "captured_at": "2026-12-08T09:30:00+08:00"},
+            "douyin": {"platform": "douyin", "followers": 2150, "health_status": "ok", "captured_at": "2026-12-08T09:30:00+08:00"},
+        },
+        "xhs_latest": {"impressions_7d": 18400, "views_7d": 3420, "cover_ctr_7d": "21.4%", "likes_and_saves": 296},
+        "attribution": {
+            "formats": [
+                {"platform": "douyin", "format_id": "v3_short_video", "item_count": 6, "avg_views": 2480.0, "max_views": 6200, "avg_likes": 68.0, "avg_comments": 14.0, "avg_saves": 52.0},
+                {"platform": "xiaohongshu", "format_id": "life_comic", "item_count": 5, "avg_views": 640.0, "max_views": 1420, "avg_likes": 22.0, "avg_comments": 6.0, "avg_saves": 19.0},
+                {"platform": "xiaohongshu", "format_id": "community_chat", "item_count": 3, "avg_views": 490.0, "max_views": 880, "avg_likes": 15.0, "avg_comments": 9.0, "avg_saves": 11.0},
+                {"platform": "x", "format_id": "main_post", "item_count": 5, "avg_views": 310.0, "max_views": 740, "avg_likes": 9.0, "avg_comments": 2.0, "avg_saves": 6.0},
+            ],
+            "active_cooldowns": {"xiaohongshu": {"last_2_formats": ["community_chat", "honest_review"], "light_infographic_blocked": False, "ba_pattern_used_last_7d": False}},
+        },
+        "top_items": [
+            {"platform": "douyin", "external_id": "demo_ep06", "title": "本地AI助手真的能替我干活吗？30秒实测给你看 #AI #AIGC", "format_id": "v3_short_video", "status": "published", "published_at": "2026-12-07", "views": 6200, "likes": 148, "comments": 32, "saves": 94, "shares": 41},
+            {"platform": "xiaohongshu", "external_id": "demo_xhs04", "title": "下班后让AI帮我想了一个高情商推掉聚会的理由", "format_id": "life_comic", "status": "published", "published_at": "2026-12-06", "views": 1420, "likes": 46, "comments": 18, "saves": 39, "shares": 12},
+            {"platform": "x", "external_id": "demo_x03", "title": "Why browser-first agent workflows beat brittle unofficial APIs", "format_id": "main_post", "status": "draft", "published_at": "2026-12-07", "views": 740, "likes": 24, "comments": 5, "saves": 17, "shares": 8},
+        ],
+        "policies": {p: {"write_mode": policies[p].get("write_mode", "")} for p in ALLOWED_PLATFORMS},
+        "doctor": {
+            "state_db": True,
+            "douyin_venv": True,
+            "remotion": True,
+            "ffprobe": True,
+            "skill_md": True,
+            "policies": True,
+        },
+    }
+
+
+def _demo_drafts_payload() -> dict[str, Any]:
+    x_svg = _svg_data_uri(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">'
+        '<rect width="1200" height="675" fill="#0B1120"/>'
+        '<rect x="44" y="44" width="1112" height="587" rx="24" fill="#111827" stroke="#1E293B" stroke-width="2"/>'
+        '<text x="86" y="116" fill="#38BDF8" font-size="26" font-family="sans-serif" font-weight="700">DESK TAPE · LOCAL BROWSER ARCHITECTURE</text>'
+        '<text x="86" y="196" fill="#F8FAFC" font-size="52" font-family="sans-serif" font-weight="800">Zero-Ban Multi-Platform Ops</text>'
+        '<rect x="86" y="256" width="490" height="145" rx="16" fill="#0F172A" stroke="#334155"/>'
+        '<text x="116" y="308" fill="#94A3B8" font-size="22" font-family="sans-serif">RISK GUARDRAIL</text>'
+        '<text x="116" y="366" fill="#10B981" font-size="40" font-family="sans-serif" font-weight="800">0 Headless Hacks</text>'
+        '<rect x="614" y="256" width="490" height="145" rx="16" fill="#0F172A" stroke="#334155"/>'
+        '<text x="644" y="308" fill="#94A3B8" font-size="22" font-family="sans-serif">ENGINE COST</text>'
+        '<text x="644" y="366" fill="#38BDF8" font-size="40" font-family="sans-serif" font-weight="800">$0 Subscription</text>'
+        '<text x="86" y="575" fill="#94A3B8" font-size="26" font-family="sans-serif">Real browser session + offline SQLite attribution + Feishu push</text>'
+        '</svg>'
+    )
+    xhs_svg_1 = _svg_data_uri(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">'
+        '<rect width="900" height="1200" fill="#FFFDF7"/>'
+        '<rect x="44" y="44" width="812" height="1112" rx="28" fill="#FFFFFF" stroke="#1F2937" stroke-width="5"/>'
+        '<rect x="92" y="110" width="250" height="54" rx="27" fill="#FEF3C7" stroke="#D97706" stroke-width="2"/>'
+        '<text x="217" y="146" text-anchor="middle" fill="#92400E" font-size="26" font-family="sans-serif" font-weight="700">普通人用AI日常</text>'
+        '<text x="92" y="290" fill="#111827" font-size="68" font-family="sans-serif" font-weight="900">下班后不想</text>'
+        '<text x="92" y="380" fill="#DC2626" font-size="68" font-family="sans-serif" font-weight="900">应付无效聚会？</text>'
+        '<rect x="92" y="460" width="716" height="460" rx="24" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="3"/>'
+        '<text x="132" y="545" fill="#374151" font-size="36" font-family="sans-serif" font-weight="700">以前每次推局都要纠结半小时</text>'
+        '<text x="132" y="620" fill="#4B5563" font-size="32" font-family="sans-serif">让AI按语气写了 3 个得体借口，</text>'
+        '<text x="132" y="685" fill="#4B5563" font-size="32" font-family="sans-serif">发过去对方秒回：好好休息！</text>'
+        '<text x="92" y="1080" fill="#6B7280" font-size="28" font-family="sans-serif">Demo Card · 900×1200@2x</text>'
+        '</svg>'
+    )
+    xhs_svg_2 = _svg_data_uri(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">'
+        '<rect width="900" height="1200" fill="#FFFDF7"/>'
+        '<rect x="44" y="44" width="812" height="1112" rx="28" fill="#FFFFFF" stroke="#1F2937" stroke-width="5"/>'
+        '<text x="92" y="150" fill="#DC2626" font-size="34" font-family="sans-serif" font-weight="800">02 · 3 个直接能抄的提问模板</text>'
+        '<rect x="92" y="230" width="716" height="220" rx="20" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="2"/>'
+        '<text x="128" y="310" fill="#111827" font-size="34" font-family="sans-serif" font-weight="700">1. 给老同学：留出下次约咖啡的台阶</text>'
+        '<text x="128" y="370" fill="#4B5563" font-size="28" font-family="sans-serif">“这周连轴转刚收工，下周我请你喝拿铁补上”</text>'
+        '<rect x="92" y="490" width="716" height="220" rx="20" fill="#EFF6FF" stroke="#93C5FD" stroke-width="2"/>'
+        '<text x="128" y="570" fill="#111827" font-size="34" font-family="sans-serif" font-weight="700">2. 给同事：把拒绝改成时间改约</text>'
+        '<text x="128" y="630" fill="#4B5563" font-size="28" font-family="sans-serif">“今晚家里有快递急件要收，明早茶水间碰一下”</text>'
+        '<text x="92" y="1080" fill="#6B7280" font-size="28" font-family="sans-serif">Demo Card 2 / 2</text>'
+        '</svg>'
+    )
+    dy_cover_svg = _svg_data_uri(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960">'
+        '<rect width="540" height="960" fill="#FAF6EE"/>'
+        '<rect x="34" y="130" width="210" height="44" rx="22" fill="#DC2626"/>'
+        '<text x="139" y="160" text-anchor="middle" fill="#FFFFFF" font-size="20" font-family="sans-serif" font-weight="800">AI 热点实测 · DEMO</text>'
+        '<text x="36" y="270" fill="#0F172A" font-size="46" font-family="sans-serif" font-weight="900">1个话题同时做</text>'
+        '<rect x="34" y="310" width="440" height="72" rx="14" fill="#FEE2E2" stroke="#DC2626" stroke-width="3"/>'
+        '<text x="54" y="360" fill="#DC2626" font-size="40" font-family="sans-serif" font-weight="900">3个平台不同写法</text>'
+        '<rect x="34" y="440" width="472" height="210" rx="18" fill="#FFFFFF" stroke="#111827" stroke-width="3"/>'
+        '<text x="58" y="510" fill="#111827" font-size="26" font-family="sans-serif" font-weight="800">X 英文深度 · 小红书生活感 · 抖音35s短片</text>'
+        '<text x="58" y="575" fill="#4B5563" font-size="22" font-family="sans-serif">报刊编辑风 · Editorial Theme</text>'
+        '</svg>'
+    )
+    dy_prev_svg = _svg_data_uri(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960">'
+        '<rect width="540" height="960" fill="#FAF6EE"/>'
+        '<text x="36" y="140" fill="#DC2626" font-size="22" font-family="sans-serif" font-weight="800">BEAT 01 · 开场钩子</text>'
+        '<text x="36" y="210" fill="#111827" font-size="38" font-family="sans-serif" font-weight="900">别再一套文案群发三端</text>'
+        '<rect x="36" y="280" width="468" height="260" rx="18" fill="#FFFFFF" stroke="#111827" stroke-width="3"/>'
+        '<text x="64" y="355" fill="#111827" font-size="26" font-family="sans-serif">同一个热点，X 要结构化短评，</text>'
+        '<text x="64" y="405" fill="#111827" font-size="26" font-family="sans-serif">小红书要真人生活碎片，</text>'
+        '<text x="64" y="455" fill="#111827" font-size="26" font-family="sans-serif">抖音需要两秒立住立场。</text>'
+        '<rect x="36" y="760" width="468" height="72" rx="14" fill="#111827" stroke="#DC2626" stroke-width="2"/>'
+        '<text x="270" y="805" text-anchor="middle" fill="#FFFFFF" font-size="24" font-family="sans-serif" font-weight="700">“你平时发内容会按平台重写吗？”</text>'
+        '</svg>'
+    )
+    return {
+        "x": {
+            "draft": {
+                "main_post": (
+                    "Most multi-platform AI tools break because they push one generic paragraph everywhere.\n\n"
+                    "What actually works: one topic routed into native formats per platform — "
+                    "read-only X drafts, lifestyle Xiaohongshu cards, and 35s Remotion short video — "
+                    "running on your local browser session with zero ban risk."
+                ),
+                "cn_note": "演示草稿：聚焦「一鱼三吃」多端原生改写与本地浏览器零封号闭环",
+                "card_headline": "Zero-Ban Multi-Platform Ops",
+                "eyebrow": "DESK TAPE · ARCHITECTURE",
+                "badge": "Demo Draft",
+                "desk_note": "Local browser + offline guardrails beat brittle automation.",
+                "card_metrics": [
+                    {"label": "BAN RISK", "tag": "Safety", "value": "Zero Hacks", "sub": "Local browser session"},
+                    {"label": "ENGINE COST", "tag": "Routing", "value": "$0 / BYOK", "sub": "Subscription or API"},
+                    {"label": "GUARDRAILS", "tag": "Offline", "value": "3 Policies", "sub": "Jargon & ban-word check"},
+                    {"label": "RENDERER", "tag": "Visuals", "value": "PNG + MP4", "sub": "Chrome + Remotion"},
+                ],
+                "reply_targets": [
+                    {"handle": "@demo_peer_dev", "url": "https://x.com/demo_peer_dev/status/100001", "note": "Local-first builder thread", "reply": "Running drafts through an offline policy gate before touching a browser saved our team hours of cleanup."}
+                ],
+                "status": "draft",
+            },
+            "drafts_md": "# Demo X Daily Draft\n\n> Read-only Radar + Draft Mode active.",
+            "card_url": x_svg,
+            "updated_at": 1796694000,
+        },
+        "xiaohongshu": {
+            "draft": {
+                "format_id": "life_comic",
+                "title": "下班后让AI帮我想了个推掉聚会的理由",
+                "body": "今晚实在累得不想出门social，随手让AI按我和朋友平时的聊天语气写了三版回复。一开始我还怕太假，结果挑了个最自然的发出去，对方秒回说好好休息下周再约。原来把AI当成生活小帮手，真的能省下好多内耗。",
+                "hashtags": ["#普通人用AI", "#AI生活日常", "#下班后的松弛感"],
+                "slides": [
+                    "下班后不想应付无效聚会？30秒让AI写得体回复",
+                    "别用太客套的书面语，越像朋友平时发微信越好",
+                    "留一个下周见面的小台阶，既休息又不伤感情",
+                ],
+                "status": "draft",
+            },
+            "card_urls": [xhs_svg_1, xhs_svg_2],
+            "published_today": None,
+            "notes": [],
+            "cooldowns": {"last_2_formats": ["community_chat", "honest_review"], "light_infographic_blocked": False, "ba_pattern_used_last_7d": False},
+        },
+        "douyin": {
+            "episodes": [
+                {
+                    "id": "demo_ep01",
+                    "title": "别再一套文案群发三个平台！AI 一鱼三吃实测给你看 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划",
+                    "voice": "zh-CN-XiaoxiaoNeural",
+                    "theme": "editorial",
+                    "cover": {
+                        "theme": "editorial",
+                        "tag": "AI 热点实测 · DEMO",
+                        "title_line1": "1个话题同时做",
+                        "title_line2": "3个平台不同写法",
+                        "stat": "35s 实测对比",
+                        "sub": "报刊编辑风 · Editorial Theme",
+                        "badge": "AI 辅助生成",
+                    },
+                    "publish": {
+                        "title": "别再一套文案群发三个平台！AI 一鱼三吃实测给你看 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划",
+                        "disclosure": "内容由 AI 辅助生成",
+                    },
+                    "beats": [
+                        {"id": "01", "section": "幕 01", "accent": "crimson", "headline": "别再一套文案群发", "layout": "cards", "narration": "很多做自媒体的朋友最容易踩的坑，就是把同一段文案直接群发到所有平台，结果哪边都没流量。", "subtitle": "别再一套文案直接群发所有平台"},
+                        {"id": "02", "section": "幕 02", "accent": "amber", "headline": "三端完全不同写法", "layout": "comparison", "narration": "其实同一个热点，X 需要简洁的观点卡片，小红书更吃生活化的聊天感，而抖音前两秒必须抛出对比和立场。", "subtitle": "三个平台需要三种原生表达"},
+                        {"id": "03", "section": "幕 03", "accent": "cyan", "headline": "离线先过风控词库", "layout": "hero_cta", "narration": "先把黑话和敏感词在本地拦截干净，再渲染成图和短视频，你会发现哪个平台更省心？评论区聊聊。", "subtitle": "你平发内容会按平台重写吗？"},
+                    ],
+                    "cover_url": dy_cover_svg,
+                    "preview_url": dy_prev_svg,
+                    "video_url": None,
+                    "receipt": None,
+                }
+            ]
+        },
+    }
+
+
+def _demo_hot_topics_payload() -> dict[str, Any]:
+    return {
+        "fetched_at": "2026-12-08T09:05:00+08:00",
+        "total_fetched": 60,
+        "ai_tech_hot_topics": [
+            {"rank": 1, "source": "douyin", "score": 9.8, "title": "本地 AI Agent 接管浏览器桌面操作效率翻倍", "url": "https://example.com/topic/1"},
+            {"rank": 2, "source": "toutiao", "score": 9.3, "title": "普通人用 AI 做日常副业如何避开同质化黑话", "url": "https://example.com/topic/2"},
+            {"rank": 3, "source": "baidu", "score": 8.9, "title": "开源大模型成本下降 80%，BYOK 工作流兴起", "url": "https://example.com/topic/3"},
+        ],
+        "mass_general_top_hot": [
+            {"rank": 1, "source": "douyin", "score": 10.0, "title": "年底加班后如何用半小时恢复精力", "url": "https://example.com/mass/1"},
+            {"rank": 2, "source": "baidu", "score": 9.4, "title": "打工人高情商沟通模板走红", "url": "https://example.com/mass/2"},
+            {"rank": 3, "source": "toutiao", "score": 9.1, "title": "数码测评如何用30秒讲清核心优缺点", "url": "https://example.com/mass/3"},
+        ],
+    }
+
+
+def _demo_notify_status_payload() -> dict[str, Any]:
+    return {
+        "enabled": True,
+        "channels": {
+            "feishu": {"configured": True, "count": 1, "masked": ["••••demo"]},
+            "wework": {"configured": False, "count": 0, "msg_type": "markdown", "masked": []},
+            "telegram": {"configured": False, "count": 0, "masked": []},
+            "dingtalk": {"configured": False, "count": 0, "masked": []},
+        },
+    }
+
+
+def _demo_llm_status_payload() -> dict[str, Any]:
+    return {
+        "configured": True,
+        "provider_preset": "deepseek",
+        "base_url": "https://api.deepseek.com/v1",
+        "model": "deepseek-chat",
+        "masked_key": "••••demo",
+        "env_override": False,
+        "presets": router.PROVIDER_PRESETS,
+    }
+
+
+def _demo_tasks_payload() -> list[dict[str, Any]]:
+    drafts = _demo_drafts_payload()
+    return [
+        {
+            "task_id": "demo_task_01",
+            "mode": "subscription_brief",
+            "topic": "1个热点同时生成三平台原生表达与合规质检",
+            "angle": "强调零封号风险与生活感",
+            "platforms": ["x", "xiaohongshu", "douyin"],
+            "created_at": "2026-12-08T09:15:00+08:00",
+            "prompt_md": "# [DEMO] 一鱼三吃 Agent Brief\n- Topic: 1个热点同时生成三平台原生表达与合规质检\n- Mode A ($0 Subscription Agent) / Mode B (BYOK API)",
+            "bundle": {
+                "x": drafts["x"]["draft"],
+                "xiaohongshu": drafts["xiaohongshu"]["draft"],
+                "douyin": {
+                    "cover": drafts["douyin"]["episodes"][0]["cover"],
+                    "publish": drafts["douyin"]["episodes"][0]["publish"],
+                    "beats": drafts["douyin"]["episodes"][0]["beats"],
+                },
+            },
+            "compliance": {
+                "all_passed": True,
+                "platforms": {
+                    "x": {"passed": True, "errors": [], "warnings": []},
+                    "xiaohongshu": {"passed": True, "errors": [], "warnings": []},
+                    "douyin": {"passed": True, "errors": [], "warnings": []},
+                },
+            },
+        }
+    ]
+
+
+def _is_chrome_ready() -> bool:
+    try:
+        return bool(renderer.find_chrome_binary())
+    except Exception:
+        return False
+
+
+def _get_setup_status_payload() -> dict[str, Any]:
+    if FORCE_DEMO_MODE:
+        return {
+            "demo_mode": True,
+            "accounts_local_exists": True,
+            "chrome_ready": True,
+            "remotion_ready": True,
+            "douyin_venv_ready": True,
+            "ffprobe_ready": True,
+            "notify_configured": True,
+            "llm_configured": True,
+            "accounts": {
+                "browser_profile": "Profile 2",
+                "x_handle": "@demo_ai_builder",
+                "xhs_name": "AI日常观察室",
+                "douyin_name": "AI实测实验室",
+            },
+        }
+
+    notify = _get_notify_status_payload()
+    llm = router.get_llm_status()
+    notify_ready = any(v.get("configured") for v in notify.get("channels", {}).values())
+    return {
+        "demo_mode": False,
+        "accounts_local_exists": LOCAL_CONFIG_PATH.exists(),
+        "chrome_ready": _is_chrome_ready(),
+        "remotion_ready": (REPO_ROOT / "platforms" / "douyin" / "video-engine" / "node_modules" / ".bin" / "remotion").exists(),
+        "douyin_venv_ready": (RUNTIME_ROOT / "douyin" / ".venv" / "bin" / "python").exists(),
+        "ffprobe_ready": shutil.which("ffprobe") is not None,
+        "notify_configured": notify_ready,
+        "llm_configured": bool(llm.get("configured")),
+        "accounts": _parse_accounts_yaml(LOCAL_CONFIG_PATH),
+    }
+
+
 def _get_overview_payload() -> dict[str, Any]:
+    if FORCE_DEMO_MODE:
+        return _demo_overview_payload()
     if not state_db.DEFAULT_DB_PATH.exists():
         state_db.ingest_all()
 
@@ -172,6 +599,8 @@ def _parse_x_draft_fallback(x_dir: Path, drafts_md: str) -> dict[str, Any]:
 
 
 def _get_drafts_payload() -> dict[str, Any]:
+    if FORCE_DEMO_MODE:
+        return _demo_drafts_payload()
     # 1. X
     x_dir = RUNTIME_ROOT / "x"
     x_drafts_path = x_dir / "daily_drafts.md"
@@ -226,11 +655,13 @@ def _get_drafts_payload() -> dict[str, Any]:
                     break
             mp4s = sorted(ep_dir.glob("*_final.mp4"))
             video_url = f"/media/douyin/drafts/{ep_dir.name}/{mp4s[0].name}" if mp4s else None
+            ep_theme = ep_json.get("theme") or (ep_json.get("cover") or {}).get("theme") or "dark"
             episodes.append(
                 {
                     "id": ep_dir.name,
                     "title": (ep_json.get("publish") or {}).get("title") or ep_dir.name,
                     "voice": ep_json.get("voice") or manifest.get("voice") or "zh-CN-XiaoxiaoNeural",
+                    "theme": ep_theme,
                     "cover": ep_json.get("cover") or {},
                     "publish": ep_json.get("publish") or {},
                     "beats": ep_json.get("beats") or [],
@@ -302,6 +733,8 @@ def _run_douyin_render_job(job_id: str, ep_id: str, voice: str) -> None:
 
 
 def _get_notify_status_payload() -> dict[str, Any]:
+    if FORCE_DEMO_MODE:
+        return _demo_notify_status_payload()
     cfg = notifier.load_notification_config()
     ch = cfg["channels"]
 
@@ -451,9 +884,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._handle_media(path[len("/media/"):])
         elif path == "/api/overview":
             self._send_json(200, _get_overview_payload())
+        elif path == "/api/setup/status":
+            self._send_json(200, _get_setup_status_payload())
         elif path == "/api/hot-topics":
-            hot = _safe_json_load(RUNTIME_ROOT / "douyin" / "ops_state" / "today_hot_topics.json")
-            self._send_json(200, hot or {"fetched_at": None, "total_fetched": 0, "ai_tech_hot_topics": [], "mass_general_top_hot": []})
+            if FORCE_DEMO_MODE:
+                self._send_json(200, _demo_hot_topics_payload())
+            else:
+                hot = _safe_json_load(RUNTIME_ROOT / "douyin" / "ops_state" / "today_hot_topics.json")
+                self._send_json(200, hot or {"fetched_at": None, "total_fetched": 0, "ai_tech_hot_topics": [], "mass_general_top_hot": []})
         elif path == "/api/drafts":
             self._send_json(200, _get_drafts_payload())
         elif path == "/api/policies":
@@ -461,9 +899,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         elif path == "/api/notify/status":
             self._send_json(200, _get_notify_status_payload())
         elif path == "/api/llm/status":
-            self._send_json(200, router.get_llm_status())
+            self._send_json(200, _demo_llm_status_payload() if FORCE_DEMO_MODE else router.get_llm_status())
         elif path == "/api/tasks":
-            self._send_json(200, {"tasks": router.list_tasks(limit=15)})
+            self._send_json(200, {"tasks": _demo_tasks_payload() if FORCE_DEMO_MODE else router.list_tasks(limit=15)})
         elif path.startswith("/api/jobs/"):
             job_id = path[len("/api/jobs/"):].strip()
             job = JOBS.get(job_id)
@@ -476,6 +914,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        if FORCE_DEMO_MODE and path != "/api/compliance/check":
+            self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
+            return
         if path == "/api/sync":
             counts = state_db.ingest_all()
             self._send_json(200, {"ok": True, "ingested": counts})
@@ -712,6 +1153,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
+        if FORCE_DEMO_MODE:
+            self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
+            return
         if path == "/api/studio/x/draft":
             body = self._read_json_body()
             if body is None:
@@ -744,12 +1188,42 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 ep_data.setdefault("publish", {})["title"] = str(body["title"])
             if "voice" in body:
                 ep_data["voice"] = str(body["voice"])
+            if body.get("theme") in ("dark", "editorial"):
+                ep_data["theme"] = body["theme"]
+                ep_data.setdefault("cover", {})["theme"] = body["theme"]
             if isinstance(body.get("cover"), dict):
                 ep_data.setdefault("cover", {}).update(body["cover"])
             if isinstance(body.get("beats"), list):
                 ep_data["beats"] = body["beats"]
             ep_file.write_text(json.dumps(ep_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             self._send_json(200, {"ok": True, "episode": ep_data})
+        elif path == "/api/accounts/config":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON payload"})
+                return
+            accounts = save_accounts_config(
+                browser_profile=body.get("browser_profile"),
+                x_handle=body.get("x_handle"),
+                xhs_name=body.get("xhs_name"),
+                douyin_name=body.get("douyin_name"),
+            )
+            self._send_json(200, {"ok": True, "accounts": accounts, "setup": _get_setup_status_payload()})
+        elif path == "/api/notify/config":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON payload"})
+                return
+            notifier.save_notification_config(
+                enabled=body.get("enabled"),
+                feishu_webhook=body.get("feishu_webhook"),
+                wework_webhook=body.get("wework_webhook"),
+                wework_msg_type=body.get("wework_msg_type"),
+                telegram_bot_token=body.get("telegram_bot_token"),
+                telegram_chat_id=body.get("telegram_chat_id"),
+                dingtalk_webhook=body.get("dingtalk_webhook"),
+            )
+            self._send_json(200, {"ok": True, "status": _get_notify_status_payload()})
         elif path == "/api/llm/config":
             body = self._read_json_body()
             if body is None:
@@ -786,12 +1260,16 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": f"Unknown PUT endpoint: {path}"})
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8787) -> None:
+def run_server(host: str = "127.0.0.1", port: int = 8787, demo_mode: bool = False) -> None:
     """Start the local Web Operations Workbench server."""
-    if not state_db.DEFAULT_DB_PATH.exists():
+    global FORCE_DEMO_MODE
+    if demo_mode:
+        FORCE_DEMO_MODE = True
+    if not FORCE_DEMO_MODE and not state_db.DEFAULT_DB_PATH.exists():
         state_db.ingest_all()
     httpd = ThreadingHTTPServer((host, port), WorkbenchHandler)
-    print(f"Social Ops Workbench running at http://{host}:{port}", flush=True)
+    mode_tag = " [DEMO MODE]" if FORCE_DEMO_MODE else ""
+    print(f"Social Ops Workbench{mode_tag} running at http://{host}:{port}", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

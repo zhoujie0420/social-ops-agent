@@ -1,6 +1,5 @@
 import argparse
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -49,29 +48,35 @@ def main() -> None:
     if not slides:
         raise ValueError("xhs_deck.json has no slides")
 
-    data_dir = ENGINE_DIR / "src" / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(deck_path, data_dir / "xhs_deck.json")
+    props_file = out_dir / ".remotion_xhs_props.json"
+    props_file.write_text(
+        json.dumps({"deck": deck}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
     remotion_bin = str(ENGINE_DIR / "node_modules" / ".bin" / "remotion")
     rendered = []
-    for idx in range(len(slides)):
-        out_png = out_dir / f"slide_{idx + 1:02d}.png"
-        subprocess.run(
-            [
-                remotion_bin,
-                "still",
-                "src/index.ts",
-                "XhsDeck",
-                str(out_png),
-                f"--frame={idx}",
-            ],
-            cwd=str(ENGINE_DIR),
-            check=True,
-        )
-        size = probe_image_size(out_png)
-        rendered.append((out_png, size))
-        print(f"RENDERED {out_png.name} ({size})")
+    try:
+        for idx in range(len(slides)):
+            out_png = out_dir / f"slide_{idx + 1:02d}.png"
+            subprocess.run(
+                [
+                    remotion_bin,
+                    "still",
+                    "src/index.ts",
+                    "XhsDeck",
+                    str(out_png),
+                    f"--frame={idx}",
+                    f"--props={props_file}",
+                ],
+                cwd=str(ENGINE_DIR),
+                check=True,
+            )
+            size = probe_image_size(out_png)
+            rendered.append((out_png, size))
+            print(f"RENDERED {out_png.name} ({size})")
+    finally:
+        props_file.unlink(missing_ok=True)
 
     print(f"DONE: {len(rendered)} slides saved to {out_dir}")
 

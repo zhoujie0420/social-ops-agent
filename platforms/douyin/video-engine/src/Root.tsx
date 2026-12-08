@@ -52,6 +52,15 @@ export const RemotionRoot: React.FC = () => {
           manifest: mf,
           tailSeconds: TAIL_SECONDS,
         }}
+        calculateMetadata={({ props }) => {
+          const tail = props.tailSeconds ?? TAIL_SECONDS;
+          const map = new Map(props.manifest.beats.map((b) => [b.id, b.duration]));
+          const frames = props.episode.beats.reduce((acc, beat) => {
+            const sec = (map.get(beat.id) ?? 4.5) + tail;
+            return acc + Math.max(30, Math.ceil(sec * FPS));
+          }, 0);
+          return { durationInFrames: Math.max(30, frames) };
+        }}
       />
       <Composition
         id="Cover"
@@ -74,6 +83,9 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={{
           deck: xhsDeck,
         }}
+        calculateMetadata={({ props }) => ({
+          durationInFrames: Math.max(1, props.deck.slides.length),
+        })}
       />
       <Composition
         id="CinematicEpisode"
@@ -86,6 +98,15 @@ export const RemotionRoot: React.FC = () => {
           episode: cinEp,
           manifest: cinMf,
           tailSeconds: TAIL_SECONDS,
+        }}
+        calculateMetadata={({ props }) => {
+          const tail = props.tailSeconds ?? TAIL_SECONDS;
+          const map = new Map(props.manifest.beats.map((b) => [b.id, b.duration]));
+          const frames = props.episode.beats.reduce((acc, beat) => {
+            const sec = (map.get(beat.id) ?? 5.0) + tail;
+            return acc + Math.max(30, Math.ceil(sec * FPS));
+          }, 0);
+          return { durationInFrames: Math.max(30, frames) };
         }}
       />
       <Composition

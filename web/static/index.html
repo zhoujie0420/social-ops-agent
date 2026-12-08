@@ -55,7 +55,7 @@
       <header class="topbar">
         <div class="topbar-left">
           <h1 id="view-title" class="view-title">总览看板</h1>
-          <span id="demo-badge" class="badge badge-warn hidden">Demo 演示模式（runtime 为空）</span>
+          <span id="demo-badge" class="badge badge-warn hidden">DEMO 演示模式</span>
           <span id="live-badge" class="badge badge-ok">本地实时运行态</span>
         </div>
         <div class="topbar-actions">
@@ -410,13 +410,22 @@
                       <input id="dy-edit-cover2" class="text-input" type="text" />
                     </div>
                   </div>
-                  <div class="form-field">
-                    <label>配音音色 (Edge-TTS 轮换)</label>
-                    <select id="dy-edit-voice" class="select-input">
-                      <option value="zh-CN-XiaoxiaoNeural">晓晓 (zh-CN-XiaoxiaoNeural · 自然女声)</option>
-                      <option value="zh-CN-YunxiNeural">云希 (zh-CN-YunxiNeural · 轻快男声)</option>
-                      <option value="zh-CN-YunjianNeural">云健 (zh-CN-YunjianNeural · 稳重解说)</option>
-                    </select>
+                  <div class="form-grid">
+                    <div class="form-field">
+                      <label>配音音色 (Edge-TTS 轮换)</label>
+                      <select id="dy-edit-voice" class="select-input">
+                        <option value="zh-CN-XiaoxiaoNeural">晓晓 (zh-CN-XiaoxiaoNeural · 自然女声)</option>
+                        <option value="zh-CN-YunxiNeural">云希 (zh-CN-YunxiNeural · 轻快男声)</option>
+                        <option value="zh-CN-YunjianNeural">云健 (zh-CN-YunjianNeural · 稳重解说)</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label>视觉皮肤 (Remotion Theme)</label>
+                      <select id="dy-edit-theme" class="select-input">
+                        <option value="dark">科技暗黑风 (dark)</option>
+                        <option value="editorial">报刊编辑风 (editorial)</option>
+                      </select>
+                    </div>
                   </div>
                   <div class="media-label">逐幕脚本（可直接修改每幕标题与口播，同步更新字幕）</div>
                   <div id="dy-beats-list" class="beats-list"></div>
@@ -500,6 +509,40 @@
 
         <!-- VIEW 5: POLICIES & NOTIFICATIONS -->
         <section id="view-settings" class="view-panel hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">开箱体检与账号向导 (Setup &amp; Onboarding)</h2>
+                <p class="card-sub">首次购买/部署后可在此完成账号标识绑定与本地引擎就绪体检，所有配置仅保存在 gitignored 的 config/accounts.local.yaml</p>
+              </div>
+              <span id="setup-config-badge" class="badge badge-info">检测中...</span>
+            </div>
+            <div id="setup-pills" class="setup-pills"></div>
+            <div class="divider"></div>
+            <div class="form-grid-4">
+              <div class="form-field">
+                <label>本地浏览器 Profile</label>
+                <input id="acc-browser-profile" class="text-input" type="text" placeholder="Profile 2" />
+              </div>
+              <div class="form-field">
+                <label>X Handle</label>
+                <input id="acc-x-handle" class="text-input" type="text" placeholder="@your_handle" />
+              </div>
+              <div class="form-field">
+                <label>小红书账号名</label>
+                <input id="acc-xhs-name" class="text-input" type="text" placeholder="AI日常观察室" />
+              </div>
+              <div class="form-field">
+                <label>抖音账号名</label>
+                <input id="acc-douyin-name" class="text-input" type="text" placeholder="AI实测实验室" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <span class="text-muted">提示：实际发布均走本地登录浏览器会话或官方 CLI，此处仅作看板与 Brief 归因标识</span>
+              <button id="btn-acc-save" class="btn btn-primary">💾 保存账号配置</button>
+            </div>
+          </div>
+
           <div class="grid-2-eq">
             <div class="card">
               <div class="card-head">
@@ -588,6 +631,39 @@
                 </div>
               </div>
               <div id="notify-channels" class="channel-grid"></div>
+
+              <div class="divider"></div>
+
+              <div class="form-stack">
+                <div class="form-actions" style="margin-top: 0;">
+                  <label class="checkbox-inline">
+                    <input id="not-enabled" type="checkbox" /> 启用多渠道推送通知
+                  </label>
+                  <button id="btn-not-save" class="btn btn-primary">💾 保存推送配置</button>
+                </div>
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label>飞书 / Lark Webhook（留空保留原值）</label>
+                    <input id="not-feishu-url" class="text-input" type="password" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
+                  </div>
+                  <div class="form-field">
+                    <label>企业微信 Webhook（留空保留原值）</label>
+                    <input id="not-wework-url" class="text-input" type="password" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." />
+                  </div>
+                  <div class="form-field">
+                    <label>Telegram Bot Token（留空保留原值）</label>
+                    <input id="not-tg-token" class="text-input" type="password" placeholder="123456:ABC..." />
+                  </div>
+                  <div class="form-field">
+                    <label>Telegram Chat ID（留空保留原值）</label>
+                    <input id="not-tg-chat" class="text-input" type="text" placeholder="-100123456789" />
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label>钉钉 DingTalk Webhook（留空保留原值）</label>
+                  <input id="not-ding-url" class="text-input" type="password" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." />
+                </div>
+              </div>
 
               <div class="divider"></div>
 

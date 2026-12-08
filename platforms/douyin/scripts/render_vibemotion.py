@@ -73,16 +73,11 @@ def main() -> None:
     ep = json.loads(ep_json.read_text(encoding="utf-8"))
     mf = json.loads(mf_json.read_text(encoding="utf-8"))
 
-    # 1. Stage data & audio into video-engine
-    data_dir = ENGINE_DIR / "src" / "data"
+    # 1. Stage audio into public/audio and pass dynamic data via --props (never dirty tracked src/data/*.json)
     pub_audio = ENGINE_DIR / "public" / "audio"
-    data_dir.mkdir(parents=True, exist_ok=True)
     if pub_audio.exists():
         shutil.rmtree(pub_audio)
     pub_audio.mkdir(parents=True, exist_ok=True)
-
-    shutil.copy2(ep_json, data_dir / "episode.json")
-    shutil.copy2(mf_json, data_dir / "manifest.json")
 
     audio_dir = ep_dir / "audio"
     bgm_wav = audio_dir / "bgm.wav"
@@ -99,39 +94,67 @@ def main() -> None:
     out_name = args.output_name or f"{ep['episode']}_final.mp4"
     video_out = ep_dir / out_name
 
+    cover_props = ep_dir / ".remotion_cover_props.json"
+    ep_props = ep_dir / ".remotion_episode_props.json"
+    cover_props.write_text(
+        json.dumps({"cover": ep.get("cover", {})}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    ep_props.write_text(
+        json.dumps(
+            {"episode": ep, "manifest": mf, "tailSeconds": 0.08},
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
     # 2. Render Cover still + mid-animation preview still + full kinetic MP4
     remotion_bin = str(ENGINE_DIR / "node_modules" / ".bin" / "remotion")
-    subprocess.run(
-        [remotion_bin, "still", "src/index.ts", "Cover", str(cover_out)],
-        cwd=str(ENGINE_DIR),
-        check=True,
-    )
-    subprocess.run(
-        [
-            remotion_bin,
-            "still",
-            "src/index.ts",
-            "DouyinEpisode",
-            str(preview_out),
-            f"--frame={args.preview_frame}",
-        ],
-        cwd=str(ENGINE_DIR),
-        check=True,
-    )
-    subprocess.run(
-        [
-            remotion_bin,
-            "render",
-            "src/index.ts",
-            "DouyinEpisode",
-            str(video_out),
-            "--codec=h264",
-            "--pixel-format=yuv420p",
-            "--crf=20",
-        ],
-        cwd=str(ENGINE_DIR),
-        check=True,
-    )
+    try:
+        subprocess.run(
+            [
+                remotion_bin,
+                "still",
+                "src/index.ts",
+                "Cover",
+                str(cover_out),
+                f"--props={cover_props}",
+            ],
+            cwd=str(ENGINE_DIR),
+            check=True,
+        )
+        subprocess.run(
+            [
+                remotion_bin,
+                "still",
+                "src/index.ts",
+                "DouyinEpisode",
+                str(preview_out),
+                f"--frame={args.preview_frame}",
+                f"--props={ep_props}",
+            ],
+            cwd=str(ENGINE_DIR),
+            check=True,
+        )
+        subprocess.run(
+            [
+                remotion_bin,
+                "render",
+                "src/index.ts",
+                "DouyinEpisode",
+                str(video_out),
+                f"--props={ep_props}",
+                "--codec=h264",
+                "--pixel-format=yuv420p",
+                "--crf=20",
+            ],
+            cwd=str(ENGINE_DIR),
+            check=True,
+        )
+    finally:
+        for tmp_file in (cover_props, ep_props):
+            tmp_file.unlink(missing_ok=True)
     print("RENDERED:", video_out)
     print(probe_video(video_out))
 

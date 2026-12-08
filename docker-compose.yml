@@ -1,0 +1,14 @@
+services:
+  social-ops-workbench:
+    build: .
+    container_name: social-ops-workbench
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./runtime:/app/runtime
+      - ./config:/app/config
+    environment:
+      # Uncomment below to expose a read-only sanitized showcase to prospective buyers:
+      # SOCIAL_OPS_DEMO: "1"
+      TZ: "Asia/Shanghai"
+    restart: unless-stopped

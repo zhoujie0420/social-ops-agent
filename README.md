@@ -2,7 +2,24 @@
 
 > Unified, guardrail-first multi-platform social media operations workspace & Agent scaffold for **X (Twitter)**, **Xiaohongshu (小红书)**, and **Douyin (抖音)**.
 
-一个面向多平台（**X / 小红书 / 抖音**）的自媒体运营工作流与未来自主 **Social Ops Agent** 开源脚手架：沉淀了实战验证过的内容策略库、防风控安全熔断机制、HTML/Remotion 视觉渲染引擎，以及完全隔离本地隐私数据的运行时架构。
+一个面向多平台（**X / 小红书 / 抖音**）的自媒体运营工作流与商业化 **Social Ops Agent** 开源脚手架：内置 **Web 运营工作台**、**一鱼三吃双引擎创作台（`$0` 订阅制 Agent 任务单 / BYOK API）**、**防风控离线质检门控**、**Chrome / Remotion 视觉渲染引擎（含报刊编辑风皮肤）**，以及完全隔离本地隐私数据的运行时架构。
+
+---
+
+## Web Operations Workbench
+
+| 总览看板 (Overview & Attribution) | 一鱼三吃创作台 (Dual-Engine Router) |
+|---|---|
+| ![Overview](docs/screenshots/workbench-overview.png) | ![Creator Studio](docs/screenshots/workbench-creator.png) |
+
+| 三端审阅工坊 (5-Step Studio & Editorial Theme) | 开箱体检、账号绑定与多渠道推送 (Setup & Notify) |
+|---|---|
+| ![Studio](docs/screenshots/workbench-studio.png) | ![Settings](docs/screenshots/workbench-settings.png) |
+
+- **完全对称的 5 步发布闭环**：X / 小红书 / 抖音三端统一支持 `① 在线编辑 → ② 渲染图/视频 → ③ 合规质检 → ④ 复制/推飞书 → ⑤ 标记已发布入库`。
+- **双模式创作路由（`$0` 零额外成本 vs BYOK API）**：支持直接生成含上下文的 **订阅制 Agent 任务单** 喂给 Antigravity / Claude Code / OpenClaw，也支持配置 DeepSeek / 通义千问 / Gemini / OpenAI 兼容 Key 一键直出并自动合规修复。
+- **开箱即用零污染渲染**：Remotion 视频与卡片渲染统一通过临时 `--props` 与 `calculateMetadata` 动态注入数据，**绝不污染 Git 追踪的模板源码**；支持 **科技暗黑风 (`dark`)** 与 **报刊编辑风 (`editorial`)** 一键切换。
+- **开箱体检 & `--demo` 客户演示模式**：在 Web UI 内直接完成本地配置检查、账号标识绑定与飞书/企微/Telegram/钉钉 Webhook 脱敏配置；启动时加 `--demo` 即进入纯只读商业演示态，不触碰任何本地隐私文件。
 
 ---
 
@@ -43,21 +60,27 @@ social-ops-agent/
 │   └── accounts.local.yaml            # Gitignored private account IDs & handles
 ├── core/
 │   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | route | check-compliance | notify | serve | check-secrets
+│   ├── renderer.py                    # Headless Chrome HTML->PNG studio renderer (1200x675 X & 900x1200 5-style XHS)
 │   ├── router.py                      # Dual-engine 1-topic -> 3-platform router (Subscription Brief $0 + BYOK API)
 │   ├── state_db.py                    # Offline SQLite attribution & cooldown memory (runtime/state.db)
 │   ├── guardrails.py                  # Compliance, jargon ban & deduplication validator
 │   ├── notifier.py                    # Feishu / WeWork / Telegram / DingTalk push (TrendRadar-style)
 │   ├── schemas/                       # JSON Schema contracts (analytics, drafts, policy)
 │   └── README.md                      # Unified 7-stage Agent lifecycle spec
+├── docs/
+│   ├── ARCHITECTURE.md                # Open-source reference mapping & design spec
+│   └── screenshots/                   # Sanitized Demo-Mode workbench screenshots
 ├── platforms/
 │   ├── x/                             # Read-only radar playbook, policy.json, 1200x675 card template, sidecar example
 │   ├── xiaohongshu/                   # Lifestyle 5-format playbook, policy.json, 900x1200 card template, sidecar example
-│   └── douyin/                        # v3.0 strategy, policy.json, portable Python scripts, Remotion engine
+│   └── douyin/                        # v3.0 strategy, policy.json, portable Python scripts, Remotion engine (dark + editorial themes)
 ├── skills/
 │   └── social-ops/SKILL.md            # Standard Agent Skill (local browser + official CLI first)
 ├── web/
-│   ├── server.py                      # Zero-dependency local Web Operations Workbench & REST API
-│   └── static/                        # Dark/Light SaaS UI (Overview, Studio, Radar, Guardrails Lab, Settings)
+│   ├── server.py                      # Zero-dependency local Web Operations Workbench & REST API (+ --demo mode)
+│   └── static/                        # Dark/Light SaaS UI (Overview, Creator, Studio, Radar, Guardrails Lab, Setup & Settings)
+├── start.sh                           # One-command local launcher (auto-initializes accounts.local.yaml)
+├── Dockerfile & docker-compose.yml    # Containerized Web Workbench deployment
 └── runtime/                           # 100% gitignored live analytics, state.db, drafts, TTS venv, rendered assets
 ```
 
@@ -65,12 +88,23 @@ social-ops-agent/
 
 ## Quickstart
 
-### 1. Configure Local Accounts (Private & Gitignored)
+### Option A: One-Command Local Launch (Recommended)
 ```bash
-cp config/accounts.example.yaml config/accounts.local.yaml
+# Live editable workbench (auto-copies config/accounts.example.yaml -> config/accounts.local.yaml)
+./start.sh
+
+# Or launch sanitized read-only Client Showcase Demo (zero setup required)
+./start.sh --demo
+```
+Open `http://127.0.0.1:8787` and finish onboarding in **「策略与通知中心 → 开箱体检与账号向导」**.
+
+### Option B: Docker Compose
+```bash
+docker compose up -d
+# Set SOCIAL_OPS_DEMO=1 in docker-compose.yml when exposing a read-only demo to clients.
 ```
 
-### 2. Set Up Douyin Python & Remotion Toolchains
+### Option C: Optional Douyin Video Toolchain Setup (Edge-TTS + Remotion)
 ```bash
 python3 -m venv runtime/douyin/.venv
 runtime/douyin/.venv/bin/pip install -r platforms/douyin/requirements.txt
@@ -80,13 +114,7 @@ npm ci
 npx tsc --noEmit
 ```
 
-### 3. Launch Web Operations Workbench (No-Code UI)
-```bash
-python3 core/agent_cli.py serve --host 127.0.0.1 --port 8787
-# Open http://127.0.0.1:8787 in your browser
-```
-
-### 4. Verify Environment & Privacy Hygiene
+### Verify Environment & Privacy Hygiene
 ```bash
 python3 core/agent_cli.py ingest
 python3 core/agent_cli.py attribution

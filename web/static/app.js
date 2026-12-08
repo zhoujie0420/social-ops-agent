@@ -9,6 +9,8 @@ const state = {
   hotTopics: null,
   policies: null,
   llmStatus: null,
+  notifyStatus: null,
+  setupStatus: null,
   tasks: [],
   currentTask: null,
   selectedEp: null,
@@ -82,7 +84,9 @@ function renderOverview() {
   const d = state.overview;
   if (!d) return;
 
-  document.getElementById("demo-badge").classList.toggle("hidden", !d.demo_mode);
+  const isDemo = Boolean(state.setupStatus?.demo_mode || d.demo_mode);
+  document.getElementById("demo-badge").classList.toggle("hidden", !isDemo);
+  document.getElementById("live-badge").classList.toggle("hidden", isDemo);
   document.getElementById("live-badge").classList.toggle("hidden", d.demo_mode);
 
   const xSnap = d.snapshots.x || {};
@@ -203,6 +207,11 @@ document.getElementById("studio-tabs").addEventListener("click", (e) => {
   document.querySelectorAll(".studio-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `studio-${state.studio}`));
 });
 
+function mediaSrc(url) {
+  if (!url) return "";
+  return url.startsWith("data:") ? url : `${url}?t=${Date.now()}`;
+}
+
 function renderDrafts() {
   const d = state.drafts;
   if (!d) return;
@@ -218,7 +227,7 @@ function renderDrafts() {
   const xImg = document.getElementById("x-card-img");
   const xEmpty = document.getElementById("x-card-empty");
   if (d.x.card_url) {
-    xImg.src = `${d.x.card_url}?t=${Date.now()}`;
+    xImg.src = mediaSrc(d.x.card_url);
     xImg.classList.remove("hidden");
     xEmpty.classList.add("hidden");
   } else {
@@ -243,10 +252,10 @@ function renderDrafts() {
 
   const cards = d.xiaohongshu.card_urls || [];
   document.getElementById("xhs-gallery").innerHTML = cards.length
-    ? cards.map((u) => `
+    ? cards.map((u, idx) => `
         <div class="gallery-card">
-          <img src="${u}?t=${Date.now()}" alt="${esc(u)}" />
-          <div class="gallery-cap">${esc(u.split("/").pop())}</div>
+          <img src="${mediaSrc(u)}" alt="Card ${idx + 1}" />
+          <div class="gallery-cap">${u.startsWith("data:") ? `demo_card_0${idx + 1}.svg` : esc(u.split("/").pop())}</div>
         </div>
       `).join("")
     : `<div class="empty-state">暂无 card_*.png，点击「一键生成卡片 PNG」即时渲染</div>`;
@@ -300,17 +309,18 @@ function renderDouyinEpisode(epId) {
   }
 
   const cov = document.getElementById("dy-cover-img");
-  cov.src = ep.cover_url ? `${ep.cover_url}?t=${Date.now()}` : "";
+  cov.src = mediaSrc(ep.cover_url);
   cov.classList.toggle("hidden", !ep.cover_url);
 
   const prev = document.getElementById("dy-preview-img");
-  prev.src = ep.preview_url ? `${ep.preview_url}?t=${Date.now()}` : "";
+  prev.src = mediaSrc(ep.preview_url);
   prev.classList.toggle("hidden", !ep.preview_url);
 
   document.getElementById("dy-edit-title").value = ep.title || "";
   document.getElementById("dy-edit-cover1").value = ep.cover?.title_line1 || "";
   document.getElementById("dy-edit-cover2").value = ep.cover?.title_line2 || "";
   document.getElementById("dy-edit-voice").value = ep.voice || "zh-CN-XiaoxiaoNeural";
+  document.getElementById("dy-edit-theme").value = ep.theme || ep.cover?.theme || "dark";
 
   document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b, idx) => `
     <div class="beat-item" data-beat-idx="${idx}">
@@ -374,11 +384,14 @@ function collectDouyinForm() {
       subtitle: nar,
     };
   });
+  const selectedTheme = document.getElementById("dy-edit-theme").value || "dark";
   return {
     title: document.getElementById("dy-edit-title").value.trim(),
     voice: document.getElementById("dy-edit-voice").value,
+    theme: selectedTheme,
     cover: {
       ...(ep?.cover || {}),
+      theme: selectedTheme,
       title_line1: document.getElementById("dy-edit-cover1").value.trim(),
       title_line2: document.getElementById("dy-edit-cover2").value.trim(),
     },
@@ -803,8 +816,80 @@ document.getElementById("btn-pol-save").addEventListener("click", async () => {
   showToast(`✅ 已保存 ${plat} 策略至 policy.json`);
 });
 
+function renderSetupStatus() {
+  const s = state.setupStatus;
+  if (!s) return;
+  const badge = document.getElementById("setup-config-badge");
+  if (s.demo_mode) {
+    badge.className = "badge badge-warn";
+    badge.textContent = "DEMO 只读演示态";
+  } else if (s.accounts_local_exists) {
+    badge.className = "badge badge-ok";
+    badge.textContent = "accounts.local.yaml 已就绪";
+  } else {
+    badge.className = "badge badge-warn";
+    badge.textContent = "待初始化 accounts.local.yaml";
+  }
+
+  const items = [
+    ["本地配置", s.accounts_local_exists, "已存在", "待生成"],
+    ["无头 Chrome", s.chrome_ready, "可出图", "未找到"],
+    ["Remotion 引擎", s.remotion_ready, "已安装", "未安装"],
+    ["Edge-TTS 配音", s.douyin_venv_ready, "就绪", "未就绪"],
+    ["推送渠道", s.notify_configured, "已配置", "未配置"],
+    ["创作引擎", s.llm_configured, "BYOK+订阅", "仅订阅 $0"],
+  ];
+  document.getElementById("setup-pills").innerHTML = items.map(([label, ok, yesTxt, noTxt]) => `
+    <div class="setup-pill">
+      <div class="setup-pill-title">${label}</div>
+      <div class="setup-pill-state ${ok ? "text-ok" : "text-warn"}">${ok ? "✅ " + yesTxt : "○ " + noTxt}</div>
+    </div>
+  `).join("");
+
+  const acc = s.accounts || {};
+  document.getElementById("acc-browser-profile").value = acc.browser_profile || "Profile 2";
+  document.getElementById("acc-x-handle").value = acc.x_handle || "";
+  document.getElementById("acc-xhs-name").value = acc.xhs_name || "";
+  document.getElementById("acc-douyin-name").value = acc.douyin_name || "";
+}
+
+document.getElementById("btn-acc-save").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/accounts/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        browser_profile: document.getElementById("acc-browser-profile").value.trim(),
+        x_handle: document.getElementById("acc-x-handle").value.trim(),
+        xhs_name: document.getElementById("acc-xhs-name").value.trim(),
+        douyin_name: document.getElementById("acc-douyin-name").value.trim(),
+      }),
+    });
+    state.setupStatus = res.setup;
+    renderSetupStatus();
+    showToast("✅ 账号配置已保存到 config/accounts.local.yaml");
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+});
+
 function renderNotifyStatus(status) {
+  state.notifyStatus = status;
   const ch = status.channels || {};
+  document.getElementById("not-enabled").checked = Boolean(status.enabled);
+  const setMaskedPh = (id, info, fallback) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.placeholder = info?.masked?.length
+      ? `已配置 ${info.masked.join(", ")}（留空保持不变）`
+      : fallback;
+  };
+  setMaskedPh("not-feishu-url", ch.feishu, "https://open.feishu.cn/open-apis/bot/v2/hook/...");
+  setMaskedPh("not-wework-url", ch.wework, "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...");
+  setMaskedPh("not-tg-token", ch.telegram, "123456:ABC...");
+  setMaskedPh("not-tg-chat", ch.telegram, "-100123456789");
+  setMaskedPh("not-ding-url", ch.dingtalk, "https://oapi.dingtalk.com/robot/send?access_token=...");
+
   const list = [
     ["Feishu / Lark", ch.feishu],
     ["企业微信 WeWork", ch.wework],
@@ -818,11 +903,38 @@ function renderNotifyStatus(status) {
         <span class="badge ${info?.configured ? "badge-ok" : "badge-warn"}">${info?.configured ? `已配置 (${info.count})` : "未配置"}</span>
       </div>
       <div class="safety-desc">
-        ${info?.masked?.length ? `脱敏尾号：<code>${esc(info.masked.join(", "))}</code>` : "请在 accounts.local.yaml 或环境变量配置"}
+        ${info?.masked?.length ? `脱敏尾号：<code>${esc(info.masked.join(", "))}</code>` : "可直接在下方填写或通过环境变量注入"}
       </div>
     </div>
   `).join("");
 }
+
+document.getElementById("btn-not-save").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/notify/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: document.getElementById("not-enabled").checked,
+        feishu_webhook: document.getElementById("not-feishu-url").value.trim(),
+        wework_webhook: document.getElementById("not-wework-url").value.trim(),
+        telegram_bot_token: document.getElementById("not-tg-token").value.trim(),
+        telegram_chat_id: document.getElementById("not-tg-chat").value.trim(),
+        dingtalk_webhook: document.getElementById("not-ding-url").value.trim(),
+      }),
+    });
+    ["not-feishu-url", "not-wework-url", "not-tg-token", "not-tg-chat", "not-ding-url"].forEach((id) => {
+      document.getElementById(id).value = "";
+    });
+    renderNotifyStatus(res.status);
+    const setupRes = await api("/api/setup/status");
+    state.setupStatus = setupRes;
+    renderSetupStatus();
+    showToast("✅ 推送配置已安全写入 accounts.local.yaml");
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+});
 
 async function sendTestNotification(dryRun) {
   const res = await api("/api/notify/send", {
@@ -1135,13 +1247,14 @@ document.getElementById("btn-sync").addEventListener("click", async () => {
 });
 
 async function loadAll() {
-  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, tasksData] = await Promise.all([
+  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData] = await Promise.all([
     api("/api/overview"),
     api("/api/drafts"),
     api("/api/hot-topics"),
     api("/api/policies"),
     api("/api/notify/status"),
     api("/api/llm/status"),
+    api("/api/setup/status"),
     api("/api/tasks"),
   ]);
   state.overview = overview;
@@ -1149,12 +1262,14 @@ async function loadAll() {
   state.hotTopics = hotTopics;
   state.policies = policies;
   state.llmStatus = llmStatus;
+  state.setupStatus = setupStatus;
   state.tasks = tasksData.tasks || [];
 
   renderOverview();
   renderDrafts();
   renderHotTopics();
   renderPolicyForm();
+  renderSetupStatus();
   renderNotifyStatus(notifyStatus);
   renderLlmStatus();
   renderTasksList();

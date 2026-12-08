@@ -6,6 +6,7 @@ export interface CoverCompare {
 }
 
 export interface CoverData {
+  theme?: "dark" | "editorial";
   tag: string;
   title_line1: string;
   title_line2: string;
@@ -13,6 +14,12 @@ export interface CoverData {
   compare?: CoverCompare;
   sub: string;
   badge: string;
+}
+
+export interface NewsQuoteItem {
+  source: string;
+  quote: string;
+  tag?: string;
 }
 
 export interface BeatCard {
@@ -44,12 +51,13 @@ export interface CompareCol {
 export interface BeatData {
   id: string;
   section: string;
-  accent?: "cyan" | "amber" | "violet";
+  accent?: "cyan" | "amber" | "violet" | "crimson";
   hook_tag?: string;
   headline: string;
-  layout: "hero_terminal" | "cards" | "grid2x2" | "metrics" | "comparison" | "hero_cta";
+  layout: "hero_terminal" | "news_quotes" | "cards" | "grid2x2" | "metrics" | "comparison" | "hero_cta";
   terminal_title?: string;
   terminal_lines?: string[];
+  quotes?: NewsQuoteItem[];
   cards?: BeatCard[];
   items?: BeatGridItem[];
   metrics?: BeatMetric[];
@@ -65,6 +73,7 @@ export interface BeatData {
 
 export interface EpisodeData {
   episode: string;
+  theme?: "dark" | "editorial";
   account: string;
   cover: CoverData;
   publish: {
