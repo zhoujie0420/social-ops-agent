@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.0.0] - 2026-12-08
+- Added `core.__version__ = "1.0.0"`, `python3 core/agent_cli.py version [--json]`, `GET /health`, and pure-stdlib Docker `HEALTHCHECK` in `Dockerfile`.
+- Added deterministic Guardrails Auto-Fix (`guardrails.auto_fix_content`, `POST /api/compliance/autofix`) + **「✨ 一键净化黑话/违规词」** button in Guardrails Lab.
+- Added per-workspace custom style presets store (`workspace_templates.json` + `/api/presets*`).
+
 ## [0.9.0] - 2026-12-08
 - Added zero-disk-write instant HTML card preview (`POST /api/studio/preview-html`, `renderer.build_x_card_html`, `renderer.build_xhs_slides_html`) inside X and Xiaohongshu Studios with live skin-swatch auto-refresh.
 - Added Douyin Edge-TTS speaking rate preset selector (`+15%` / `+22%` / `+28%` / `+35%`) synced with live duration estimation, plus `cover.compare` side-by-side comparison card toggle in Douyin Studio UI.

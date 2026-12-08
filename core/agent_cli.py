@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, router, state_db  # noqa: E402
+from core import __version__, guardrails, notifier, router, state_db  # noqa: E402
 
 RUNTIME_DIR = REPO_ROOT / "runtime"
 CONFIG_LOCAL = REPO_ROOT / "config" / "accounts.local.yaml"
@@ -342,6 +342,15 @@ def cmd_mcp(_args: argparse.Namespace) -> int:
     return mcp_server.serve_stdio()
 
 
+def cmd_version(args: argparse.Namespace) -> int:
+    payload = {"name": "social-ops-agent", "version": __version__}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        print(f"social-ops-agent v{__version__}")
+    return 0
+
+
 def cmd_maintain(args: argparse.Namespace) -> int:
     import urllib.request
 
@@ -472,6 +481,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("mcp", help="Run the safe offline stdio MCP server (no headless platform writes).")
 
+    p_ver = sub.add_parser("version", help="Print the installed social-ops-agent version.")
+    p_ver.add_argument("--json", action="store_true")
+
     p_maint = sub.add_parser("maintain", help="Run automated repo maintenance suite (py_compile, tests, secrets, tsc, HTTP).")
     p_maint.add_argument("--port", type=int, default=8787)
     p_maint.add_argument("--json", action="store_true")
@@ -499,6 +511,7 @@ def main() -> int:
         "notify": cmd_notify,
         "serve": cmd_serve,
         "mcp": cmd_mcp,
+        "version": cmd_version,
         "maintain": cmd_maintain,
         "route": cmd_route,
     }

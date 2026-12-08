@@ -159,3 +159,110 @@ def check_content(
         "errors": errors,
         "warnings": warnings,
     }
+
+
+def _strip_phrase(text: str, phrase: str) -> tuple[str, bool]:
+    if re.fullmatch(r"[A-Za-z0-9_.\-]+", phrase):
+        pat = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(phrase)}(?![A-Za-z0-9_])", re.IGNORECASE)
+    else:
+        pat = re.compile(re.escape(phrase), re.IGNORECASE)
+    new_text, count = pat.subn("", text)
+    return new_text, count > 0
+
+
+def auto_fix_content(
+    *,
+    platform: str,
+    title: str = "",
+    body: str = "",
+    format_id: str = "",
+    target_handle: str = "",
+    target_url: str = "",
+    is_reply: bool = False,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Deterministically clean common banned phrases, jargon, hashtags, and extra exclamations."""
+    plat = (platform or "").strip().lower()
+    policy = load_policy(plat)
+    new_title = title
+    new_body = body
+    changes: list[str] = []
+
+    if plat == "x":
+        stripped_tags = re.sub(r"(?<!\w)#[A-Za-z0-9_]+", "", new_body)
+        if stripped_tags != new_body:
+            new_body = stripped_tags
+            changes.append("Removed disallowed #hashtags from X post")
+        if not is_reply:
+            stripped_urls = re.sub(r"https?://\S+", "", new_body)
+            if stripped_urls != new_body:
+                new_body = stripped_urls
+                changes.append("Removed external URLs from original X post")
+        for phrase in policy.get("banned_phrases") or []:
+            new_body, hit = _strip_phrase(new_body, phrase)
+            if hit:
+                changes.append(f"Removed cliché '{phrase}'")
+
+    elif plat == "xiaohongshu":
+        for term in list(policy.get("banned_jargon") or []) + list(policy.get("banned_compliance_terms") or []) + list(policy.get("banned_phrases") or []):
+            new_title, hit_t = _strip_phrase(new_title, term)
+            new_body, hit_b = _strip_phrase(new_body, term)
+            if hit_t or hit_b:
+                changes.append(f"Stripped '{term}'")
+
+        max_excl = int(policy.get("max_exclamations") or 1)
+        combined = f"{new_title}\n{new_body}"
+        total_excl = combined.count("!") + combined.count("！")
+        if total_excl > max_excl:
+            seen = 0
+            def _cap_excl(text_val: str) -> str:
+                nonlocal seen
+                out_chars = []
+                for ch in text_val:
+                    if ch in ("!", "！"):
+                        seen += 1
+                        out_chars.append(ch if seen <= max_excl else "。")
+                    else:
+                        out_chars.append(ch)
+                return "".join(out_chars)
+            new_title = _cap_excl(new_title)
+            new_body = _cap_excl(new_body)
+            changes.append(f"Capped exclamation marks at {max_excl}")
+
+        max_title = int(policy.get("max_title_chars") or 20)
+        new_title = re.sub(r"\s{2,}", " ", new_title).strip()
+        if len(new_title) > max_title:
+            new_title = new_title[:max_title].rstrip()
+            changes.append(f"Trimmed title to <= {max_title} chars")
+
+    elif plat == "douyin":
+        for phrase in policy.get("banned_phrases") or []:
+            new_title, hit_t = _strip_phrase(new_title, phrase)
+            new_body, hit_b = _strip_phrase(new_body, phrase)
+            if hit_t or hit_b:
+                changes.append(f"Removed Douyin throttled phrase '{phrase}'")
+        req_tags = policy.get("required_hashtags") or []
+        missing = [t for t in req_tags if t not in new_title]
+        if missing:
+            new_title = f"{new_title.strip()} {' '.join(missing)}".strip()
+            changes.append(f"Appended required hashtags: {' '.join(missing)}")
+
+    new_title = re.sub(r"[ \t]{2,}", " ", new_title).strip()
+    new_body = re.sub(r"[ \t]{2,}", " ", new_body).strip()
+    post_check = check_content(
+        platform=plat,
+        title=new_title,
+        body=new_body,
+        format_id=format_id,
+        target_handle=target_handle,
+        target_url=target_url,
+        is_reply=is_reply,
+        db_path=db_path,
+    )
+    return {
+        "platform": plat,
+        "title": new_title,
+        "body": new_body,
+        "changes": changes,
+        "compliance": post_check,
+    }

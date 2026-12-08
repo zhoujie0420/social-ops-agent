@@ -62,7 +62,7 @@
       <div class="sidebar-footer">
         <div class="health-pill" id="sidebar-health">
           <span class="pulse-dot"></span>
-          <span>Offline Brain 就绪</span>
+          <span>Offline Brain v1.0 就绪</span>
         </div>
         <div class="mode-note">
           执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
@@ -658,7 +658,10 @@
               <label class="checkbox-inline">
                 <input id="gl-is-reply" type="checkbox" /> 这是一条 X 回复（允许携带语境链接）
               </label>
-              <button id="btn-gl-run" class="btn btn-primary">▶ 运行合规检查</button>
+              <div class="btn-row">
+                <button id="btn-gl-autofix" class="btn btn-secondary">✨ 一键净化黑话/违规词</button>
+                <button id="btn-gl-run" class="btn btn-primary">▶ 运行合规检查</button>
+              </div>
             </div>
             <div id="gl-result" class="banner hidden mt-16"></div>
           </div>

@@ -954,6 +954,35 @@ document.getElementById("btn-gl-run").addEventListener("click", async () => {
   box.innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
 });
 
+document.getElementById("btn-gl-autofix").addEventListener("click", async () => {
+  const payload = {
+    platform: document.getElementById("gl-platform").value,
+    format_id: document.getElementById("gl-format").value.trim(),
+    title: document.getElementById("gl-title").value.trim(),
+    body: document.getElementById("gl-body").value.trim(),
+    target_handle: document.getElementById("gl-handle").value.trim(),
+    is_reply: document.getElementById("gl-is-reply").checked,
+  };
+  const res = await api("/api/compliance/autofix", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  document.getElementById("gl-title").value = res.title || "";
+  document.getElementById("gl-body").value = res.body || "";
+  const comp = res.compliance || { passed: false, errors: [], warnings: [] };
+  const box = document.getElementById("gl-result");
+  box.classList.remove("hidden", "banner-ok", "banner-err");
+  box.classList.add(comp.passed ? "banner-ok" : "banner-err");
+  const lines = [];
+  lines.push(comp.passed ? "✅ 已一键净化并通过质检！" : "⚠️ 已自动清理部分违规项，请查看剩余提示：");
+  (res.changes || []).forEach((c) => lines.push(`• 已修复: ${c}`));
+  (comp.errors || []).forEach((e) => lines.push(`• 剩余错误: ${e}`));
+  (comp.warnings || []).forEach((w) => lines.push(`• 提示: ${w}`));
+  box.innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
+  showToast("✨ 已运行一键合规净化");
+});
+
 // Policies & Notifications
 function renderPolicyForm() {
   const plat = document.getElementById("pol-platform").value;

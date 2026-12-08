@@ -17,10 +17,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, renderer, router, state_db  # noqa: E402
+from core import __version__, guardrails, notifier, renderer, router, state_db  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "social-ops-agent", "version": "0.8.0"}
+SERVER_INFO = {"name": "social-ops-agent", "version": __version__}
 
 TOOLS_SPEC: list[dict[str, Any]] = [
     {

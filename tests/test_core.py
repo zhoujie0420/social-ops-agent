@@ -230,6 +230,26 @@ class TestDemoServerHTTP(unittest.TestCase):
             return resp.status, dict(resp.headers), resp.read()
 
     def test_demo_read_endpoints_and_write_lock(self) -> None:
+        st_h, _, raw_h = self._get("/health")
+        self.assertEqual(st_h, 200)
+        hlth = json.loads(raw_h.decode("utf-8"))
+        self.assertTrue(hlth["ok"])
+        self.assertTrue(hlth["demo_mode"])
+
+        st_pre, _, raw_pre = self._get("/api/presets")
+        self.assertEqual(st_pre, 200)
+        self.assertGreaterEqual(len(json.loads(raw_pre.decode("utf-8"))["presets"]), 1)
+
+        req_af = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/compliance/autofix",
+            data=json.dumps({"platform": "x", "body": "Macro note #Crypto https://example.com"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.opener.open(req_af, timeout=5) as resp_af:
+            af_body = json.loads(resp_af.read().decode("utf-8"))
+            self.assertTrue(af_body["compliance"]["passed"])
+
         st_ov, _, raw_ov = self._get("/api/overview")
         self.assertEqual(st_ov, 200)
         ov = json.loads(raw_ov.decode("utf-8"))
@@ -333,6 +353,14 @@ class TestWorkspacesAndTemplates(unittest.TestCase):
 
                 with self.assertRaises(ValueError):
                     workspaces.delete_workspace("default")
+
+                # Verify workspace template presets save/list/delete
+                saved_presets = workspaces.save_preset("Alpha Editorial", "x", {"card_style": "editorial_paper"})
+                self.assertEqual(len(saved_presets), 1)
+                self.assertEqual(workspaces.list_presets()[0]["name"], "Alpha Editorial")
+                after_del_pre = workspaces.delete_preset("Alpha Editorial", "x")
+                self.assertEqual(after_del_pre, [])
+
                 after_del = workspaces.delete_workspace("brand-alpha")
                 self.assertEqual(after_del["active"], "default")
                 self.assertFalse((base_rt / "workspaces" / "brand-alpha").exists())
@@ -407,6 +435,37 @@ class TestMCPServer(unittest.TestCase):
         )
         comp_payload = json.loads(comp_res["result"]["content"][0]["text"])
         self.assertFalse(comp_payload["passed"])
+
+
+class TestGuardrailsAutoFix(unittest.TestCase):
+    def test_autofix_x_xhs_douyin(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "af.db"
+            fx_x = guardrails.auto_fix_content(
+                platform="x",
+                body="Real yields remain sticky #Macro https://example.com",
+                db_path=db_path,
+            )
+            self.assertTrue(fx_x["compliance"]["passed"], fx_x)
+            self.assertNotIn("#Macro", fx_x["body"])
+
+            fx_xhs = guardrails.auto_fix_content(
+                platform="xiaohongshu",
+                title="我把出片写成Skill！！",
+                body="本质上来说真的太好用了！！",
+                db_path=db_path,
+            )
+            self.assertTrue(fx_xhs["compliance"]["passed"], fx_xhs)
+            self.assertNotIn("Skill", fx_xhs["title"])
+
+            fx_dy = guardrails.auto_fix_content(
+                platform="douyin",
+                title="普通人实测AI 去小红书",
+                body="一起看看真实效果",
+                db_path=db_path,
+            )
+            self.assertTrue(fx_dy["compliance"]["passed"], fx_dy)
+            self.assertIn("#抖音前沿科技首发计划", fx_dy["title"])
 
 
 if __name__ == "__main__":

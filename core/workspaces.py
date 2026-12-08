@@ -234,3 +234,54 @@ def export_workspace_zip(slug: str | None = None) -> tuple[str, bytes]:
         zf.writestr("workspace_manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
     return f"{clean}-workspace-backup.zip", buf.getvalue()
+
+
+def _presets_path() -> Path:
+    from core import state_db  # noqa: WPS433
+
+    return state_db.RUNTIME_DIR / "workspace_templates.json"
+
+
+def list_presets() -> list[dict[str, Any]]:
+    """List saved brand card/style presets for the active workspace."""
+    path = _presets_path()
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_preset(name: str, platform: str, config: dict[str, Any]) -> list[dict[str, Any]]:
+    """Create or update a named brand style preset in workspace_templates.json."""
+    clean_name = (name or "").strip()
+    clean_plat = (platform or "").strip().lower()
+    if not clean_name:
+        raise ValueError("Preset name is required")
+    if clean_plat not in ("x", "xiaohongshu", "douyin"):
+        raise ValueError(f"Invalid platform: {platform}")
+    items = [p for p in list_presets() if not (p.get("name") == clean_name and p.get("platform") == clean_plat)]
+    items.insert(
+        0,
+        {
+            "name": clean_name,
+            "platform": clean_plat,
+            "config": config if isinstance(config, dict) else {},
+            "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        },
+    )
+    path = _presets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items[:30], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return items[:30]
+
+
+def delete_preset(name: str, platform: str) -> list[dict[str, Any]]:
+    """Delete a saved preset by (name, platform)."""
+    items = [p for p in list_presets() if not (p.get("name") == name and p.get("platform") == platform)]
+    path = _presets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return items

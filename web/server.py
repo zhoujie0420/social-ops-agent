@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, renderer, router, state_db, workspaces  # noqa: E402
+from core import __version__, guardrails, notifier, renderer, router, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -938,10 +938,25 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._handle_static(path[len("/static/"):])
         elif path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
+        elif path == "/health":
+            self._send_json(200, {"ok": True, "version": __version__, "demo_mode": FORCE_DEMO_MODE})
         elif path == "/api/overview":
             self._send_json(200, _get_overview_payload())
         elif path == "/api/setup/status":
             self._send_json(200, _get_setup_status_payload())
+        elif path == "/api/presets":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "presets": [
+                            {"name": "Editorial Report", "platform": "x", "config": {"card_style": "editorial_paper"}},
+                            {"name": "深夜复盘暗黑", "platform": "xiaohongshu", "config": {"format_id": "memo_dark"}},
+                        ]
+                    },
+                )
+            else:
+                self._send_json(200, {"presets": workspaces.list_presets()})
         elif path == "/api/workspaces":
             self._send_json(200, _demo_workspaces_payload() if FORCE_DEMO_MODE else workspaces.list_workspaces())
         elif path == "/api/workspaces/export":
@@ -1023,7 +1038,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
-        if FORCE_DEMO_MODE and path not in ("/api/compliance/check", "/api/studio/preview-html"):
+        if FORCE_DEMO_MODE and path not in ("/api/compliance/check", "/api/compliance/autofix", "/api/studio/preview-html"):
             self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
             return
         if path == "/api/studio/preview-html":
@@ -1084,6 +1099,25 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 target_url=str(body.get("target_url") or ""),
                 is_reply=bool(body.get("is_reply")),
                 episode_data=episode_data,
+            )
+            self._send_json(200, res)
+        elif path == "/api/compliance/autofix":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            platform = str(body.get("platform") or "").strip().lower()
+            if platform not in ALLOWED_PLATFORMS:
+                self._send_json(400, {"error": "Invalid platform"})
+                return
+            res = guardrails.auto_fix_content(
+                platform=platform,
+                title=str(body.get("title") or ""),
+                body=str(body.get("body") or ""),
+                format_id=str(body.get("format_id") or ""),
+                target_handle=str(body.get("target_handle") or ""),
+                target_url=str(body.get("target_url") or ""),
+                is_reply=bool(body.get("is_reply")),
             )
             self._send_json(200, res)
         elif path == "/api/notify/send":
@@ -1386,6 +1420,30 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True, **reg})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
+        elif path == "/api/presets":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                presets = workspaces.save_preset(
+                    name=str(body.get("name") or ""),
+                    platform=str(body.get("platform") or ""),
+                    config=body.get("config") if isinstance(body.get("config"), dict) else {},
+                )
+                self._send_json(200, {"ok": True, "presets": presets})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/presets/delete":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            presets = workspaces.delete_preset(
+                name=str(body.get("name") or ""),
+                platform=str(body.get("platform") or ""),
+            )
+            self._send_json(200, {"ok": True, "presets": presets})
         else:
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
