@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import mimetypes
 import os
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import threading
 import uuid
+import zipfile
 from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -825,7 +827,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _send_download(self, filename: str, content_type: str, text: str) -> None:
-        raw = text.encode("utf-8")
+        self._send_bytes_download(filename, content_type, text.encode("utf-8"))
+
+    def _send_bytes_download(self, filename: str, content_type: str, raw: bytes) -> None:
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
@@ -936,6 +940,17 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, _get_setup_status_payload())
         elif path == "/api/workspaces":
             self._send_json(200, _demo_workspaces_payload() if FORCE_DEMO_MODE else workspaces.list_workspaces())
+        elif path == "/api/workspaces/export":
+            if FORCE_DEMO_MODE:
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                    zf.writestr("demo_overview.json", json.dumps(_demo_overview_payload(), ensure_ascii=False, indent=2))
+                    zf.writestr("demo_calendar.json", json.dumps(_demo_calendar_payload(), ensure_ascii=False, indent=2))
+                self._send_bytes_download("demo-workspace-backup.zip", "application/zip", buf.getvalue())
+            else:
+                slug = (qs.get("slug") or [""])[0].strip().lower() or None
+                fname, zbytes = workspaces.export_workspace_zip(slug=slug)
+                self._send_bytes_download(fname, "application/zip", zbytes)
         elif path == "/api/templates":
             self._send_json(200, renderer.get_template_catalog())
         elif path == "/api/calendar":
@@ -1326,6 +1341,16 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 return
             try:
                 reg = workspaces.switch_workspace(str(body.get("slug") or "default"))
+                self._send_json(200, {"ok": True, **reg})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/workspaces/delete":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                reg = workspaces.delete_workspace(str(body.get("slug") or ""))
                 self._send_json(200, {"ok": True, **reg})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})

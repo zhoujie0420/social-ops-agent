@@ -27,9 +27,9 @@ flowchart TB
     end
 
     subgraph L4["L4 · Deterministic Render Engine"]
-        V1["X Dark Macro Card (1200x675@2x)"]
-        V2["Xiaohongshu 5-Style Cards (900x1200@2x)"]
-        V3["Douyin Edge-TTS + Remotion (1080x1920 30fps)"]
+        V1["X Cards (3 Skins · 1200x675@2x)"]
+        V2["Xiaohongshu Cards (8 Skins · 900x1200@2x)"]
+        V3["Douyin Edge-TTS + Remotion (--props, dark + editorial)"]
     end
 
     subgraph L5["L5 · Safety Guardrails & Human-in-the-Loop"]
@@ -39,9 +39,9 @@ flowchart TB
     end
 
     subgraph L6["L6 · Execution Layer (SKILL.md + Local Browser / Official CLI)"]
-        M1["skills/social-ops/SKILL.md + agent_cli.py (Implemented)"]
+        M1["skills/social-ops/SKILL.md + agent_cli.py + mcp_server.py"]
         M2["X Read-Only Draft Queue | XHS Local Browser | Douyin Open CLI"]
-        M3["Optional Thin MCP Wrapper (Deferred for Non-CLI Clients)"]
+        M3["Web Workbench (+ Multi-Brand Workspaces + Calendar + --demo)"]
     end
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
@@ -77,10 +77,11 @@ flowchart TB
 7. **Mobile Draft Push (`core/notifier.py`)**: TrendRadar-compatible Feishu, WeWork, Telegram, and DingTalk webhook dispatcher (`notify`) with strict environment-variable secret precedence.
 8. **Agent Skill & Privacy Hygiene (`skills/social-ops/SKILL.md` + `core/agent_cli.py`)**: Installable `SKILL.md` driving local `ego-browser` + official `douyin-open-cli`, plus `status`, `doctor`, and `check-secrets`.
 
-### Next Capabilities (Phase 3 · Open-Source Polish & Optional Remote)
+### Implemented Product Workbench & Offline Ecosystem
 - [x] **Dual-Engine "1 Topic → 3 Formats" Router (`core/router.py`)**: Implemented for both `$0` Subscription Agent briefs + JSON import validation and optional BYOK OpenAI-compatible API generation with automatic compliance repair.
-- [x] **Local Approval & Creator Workbench (`web/`)**: Zero-dependency Web UI (`Overview`, `一鱼三吃创作台`, `Studio & Drafts`, `Radar`, `Guardrails Lab`, `Policies & Notifications`).
-11. **Optional Thin MCP Wrapper (`core/mcp_server.py`, Deferred)**: Only needed if connecting headless/remote clients without shell access; never used to replace persistent local browser profiles for platform writes.
+- [x] **Local Approval & Creator Workbench (`web/`)**: Zero-dependency Web UI (`Overview`, `一鱼三吃创作台`, `Studio & Drafts`, `Calendar & Export`, `Radar`, `Guardrails Lab`, `Setup & Notifications`, `--demo`).
+- [x] **Multi-Brand Workspaces & 13 Visual Skins (`core/workspaces.py`, `core/renderer.py`)**: Isolated per-brand runtimes + sanitized ZIP backups + selectable Chrome/Remotion templates.
+- [x] **Safe Offline MCP Server (`core/mcp_server.py`)**: Stdio JSON-RPC 2.0 server exposing offline brain tools strictly without headless platform posting.
 
 ---
 
@@ -99,12 +100,14 @@ social-ops-agent/
 │   └── accounts.local.yaml            # GITIGNORED private account mapping
 ├── core/
 │   ├── README.md
-│   ├── agent_cli.py                   # Implemented CLI (status|doctor|ingest|attribution|check-compliance|notify|check-secrets)
-│   ├── state_db.py                    # [Implemented] SQLite memory & attribution weights
+│   ├── agent_cli.py                   # Implemented CLI (status|doctor|ingest|attribution|route|serve|mcp|maintain|check-secrets)
+│   ├── state_db.py                    # [Implemented] SQLite memory, calendar, report export & attribution weights
+│   ├── workspaces.py                  # [Implemented] Multi-brand workspace isolation & sanitized ZIP backup
+│   ├── renderer.py                    # [Implemented] Headless Chrome PNG renderer (3 X + 8 XHS skins)
 │   ├── guardrails.py                  # [Implemented] Compliance, jargon & dedupe checks
 │   ├── notifier.py                    # [Implemented] Feishu / Telegram / WeCom / DingTalk push
 │   ├── router.py                      # [Implemented] Dual-engine 1-topic -> 3-platform persona router
-│   ├── mcp_server.py                  # [Optional / Deferred] Thin MCP wrapper for non-CLI clients
+│   ├── mcp_server.py                  # [Implemented] Safe offline stdio MCP server (no headless posting writes)
 │   └── schemas/
 │       ├── analytics.schema.json
 │       ├── content_draft.schema.json
@@ -132,12 +135,11 @@ social-ops-agent/
 | `agent_cli.py notify` | L5 | Dispatch X drafts / Douyin bundles to Feishu, WeWork, Telegram, or DingTalk | Implemented · Webhook Push |
 | `ego-browser` + `douyin-open-cli` | L6 | Safe local browser operations (`Profile 2`) and official Douyin CLI checks | Implemented · Local Browser / Official CLI |
 | `agent_cli.py route` | L3 | Transform one seed topic into 3 native formats (`--mode brief` $0 or `--mode api` BYOK) | Implemented · Local / Optional BYOK |
-| `core/mcp_server.py` | L6 | Thin MCP wrapper around offline brain CLI for headless/non-CLI clients only | Deferred (No Headless Posting MCP) |
+| `core/mcp_server.py` (`agent_cli.py mcp`) | L6 | Safe offline stdio MCP server for Claude Desktop / Cursor / Antigravity | Implemented · Offline Brain Only |
+| `agent_cli.py maintain` | L6 | Automated repo hygiene: `py_compile`, `unittest`, `check-secrets`, `tsc`, HTTP check | Implemented · CI & Local Ops |
 
 ---
 
-## 6. Three-Phase Roadmap
+## 6. Continuous Roadmap
 
-- **Phase 1 (Complete)**: Unified monorepo, sanitized playbooks/templates, portable Douyin toolchain, Remotion TypeScript checks, migrated Antigravity sidecars, pre-commit `check-secrets`, and CI workflow.
-- **Phase 2 (Complete · Offline Agent Brain)**: Implemented `core/state_db.py` (SQLite attribution), `core/guardrails.py` + `platforms/*/policy.json`, `core/notifier.py` (TrendRadar-style mobile push), extended `core/agent_cli.py`, and packaged `skills/social-ops/SKILL.md` — keeping platform execution strictly on safe local `ego-browser` + official `douyin-open-cli`.
-- **Phase 3 (Next · Open-Source Product Polish)**: Add `core/router.py` ("1 topic → 3 platforms"), a lightweight local Web draft-approval UI, and an optional thin MCP wrapper (`core/mcp_server.py`) strictly for offline tools / non-CLI clients.
+See [ROADMAP.md](ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md) for delivered versions (`v0.1`–`v0.8`) and active maintenance milestones.

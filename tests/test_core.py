@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
@@ -10,6 +11,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -17,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, notifier, renderer, router, state_db, workspaces  # noqa: E402
+from core import guardrails, mcp_server, notifier, renderer, router, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -255,6 +257,12 @@ class TestDemoServerHTTP(unittest.TestCase):
         self.assertEqual(len(tpl["xiaohongshu"]), 8)
         self.assertEqual(len(tpl["douyin"]), 2)
 
+        st_zip, hdr_zip, raw_zip = self._get("/api/workspaces/export")
+        self.assertEqual(st_zip, 200)
+        self.assertIn("application/zip", hdr_zip.get("Content-Type", ""))
+        with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
+            self.assertIn("demo_overview.json", zf.namelist())
+
         for bad_url in ("/api/accounts/config", "/api/calendar/schedule"):
             method = "PUT" if "accounts" in bad_url else "POST"
             req = urllib.request.Request(
@@ -289,6 +297,23 @@ class TestWorkspacesAndTemplates(unittest.TestCase):
                 self.assertEqual(reg["active"], "brand-alpha")
                 self.assertEqual(server.RUNTIME_ROOT, (base_rt / "workspaces" / "brand-alpha").resolve())
                 self.assertTrue((base_rt / "workspaces" / "brand-alpha" / "state.db").exists())
+
+                # Write dummy draft and verify ZIP backup excludes accounts.local.yaml
+                x_dir = base_rt / "workspaces" / "brand-alpha" / "x"
+                (x_dir / "current_draft.json").write_text('{"main_post":"test"}', encoding="utf-8")
+                zname, zbytes = workspaces.export_workspace_zip("brand-alpha")
+                self.assertEqual(zname, "brand-alpha-workspace-backup.zip")
+                with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
+                    names = zf.namelist()
+                    self.assertIn("x/current_draft.json", names)
+                    self.assertIn("workspace_manifest.json", names)
+                    self.assertNotIn("accounts.local.yaml", names)
+
+                with self.assertRaises(ValueError):
+                    workspaces.delete_workspace("default")
+                after_del = workspaces.delete_workspace("brand-alpha")
+                self.assertEqual(after_del["active"], "default")
+                self.assertFalse((base_rt / "workspaces" / "brand-alpha").exists())
             finally:
                 workspaces.BASE_RUNTIME_DIR = orig_base
                 workspaces.DEFAULT_CONFIG_PATH = orig_def_cfg
@@ -310,6 +335,42 @@ class TestWorkspacesAndTemplates(unittest.TestCase):
             footer_tag="Demo",
         )
         self.assertIn("rgba(255,255,255,0.12)", html_doc)
+
+
+class TestMCPServer(unittest.TestCase):
+    def test_initialize_list_and_call_tools(self) -> None:
+        init_res = mcp_server.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertEqual(init_res["result"]["serverInfo"]["name"], "social-ops-agent")
+
+        list_res = mcp_server.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        tools = list_res["result"]["tools"]
+        self.assertGreaterEqual(len(tools), 7)
+
+        tpl_res = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "social_ops_list_templates", "arguments": {}},
+            }
+        )
+        self.assertFalse(tpl_res["result"]["isError"])
+        tpl_payload = json.loads(tpl_res["result"]["content"][0]["text"])
+        self.assertEqual(len(tpl_payload["xiaohongshu"]), 8)
+
+        comp_res = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "social_ops_check_compliance",
+                    "arguments": {"platform": "x", "body": "Macro liquidity #Crypto"},
+                },
+            }
+        )
+        comp_payload = json.loads(comp_res["result"]["content"][0]["text"])
+        self.assertFalse(comp_payload["passed"])
 
 
 if __name__ == "__main__":

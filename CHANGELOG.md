@@ -1,0 +1,36 @@
+# Changelog
+
+All notable milestones for `social-ops-agent` are documented here.
+
+## [0.8.0] - 2026-12-08
+- Added zero-dependency safe offline stdio **MCP Server** (`core/mcp_server.py`, `agent_cli.py mcp`, `docs/MCP.md`).
+- Added sanitized workspace backup ZIP export (`GET /api/workspaces/export`) and non-default workspace deletion (`POST /api/workspaces/delete`).
+- Upgraded Douyin Studio with beat add/delete, per-beat Remotion layout selector, and real-time speech duration estimator (`25–48s` target indicator).
+- Added automated `python3 core/agent_cli.py maintain` command (`py_compile`, `unittest`, `check-secrets`, `tsc --noEmit`, `git status`, local HTTP health probe).
+- Synced `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ROADMAP.md`, `SKILL.md`, and `docs/ARCHITECTURE.md`.
+
+## [0.7.0] - 2026-12-08
+- Switched community licensing to **AGPL-3.0** + [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) (Open-Core dual-license).
+- Added **Multi-Brand Workspaces** (`core/workspaces.py`, `/api/workspaces*`) isolating per-brand `runtime/` databases, drafts, and accounts.
+- Expanded visual template skins to **13 styles** across X (`3`), Xiaohongshu (`8`), and Douyin (`2`) with interactive swatch selectors.
+
+## [0.6.0] - 2026-12-08
+- Added cross-platform **Content Calendar & Markdown/CSV Report Export** (`core/state_db.py`, `/api/calendar`, `/api/export/report`).
+- Added one-click **"Dispatch & Auto-Render All"** (`POST /api/router/dispatch-all` with `auto_render: true`).
+- Added zero-dependency `tests/test_core.py` `unittest` suite and GitHub Actions CI integration.
+
+## [0.5.0] - 2026-12-08
+- Eliminated Remotion git-dirtying by switching `render_vibemotion.py`, `render_cinematic.py`, and `render_xhs_cards.py` to dynamic `--props` + `calculateMetadata`.
+- Added Douyin `editorial` theme, Web Setup/Onboarding wizard, masked notification editor, `--demo` client showcase mode, `start.sh`, `Dockerfile`, and `docker-compose.yml`.
+
+## [0.4.0] - 2026-12-07
+- Unified symmetric 5-step Studio workflow across X, Xiaohongshu, and Douyin + `core/renderer.py` headless Chrome PNG renderer.
+
+## [0.3.0] - 2026-12-07
+- Added Dual-Engine Creator Studio (`core/router.py`, `$0` Subscription Briefs + optional BYOK OpenAI-compatible API).
+
+## [0.2.0] - 2026-12-07
+- Added zero-dependency Web Operations Workbench (`web/server.py`, `web/static/`) and offline Agent Brain (`state_db.py`, `guardrails.py`, `notifier.py`, `skills/social-ops/SKILL.md`).
+
+## [0.1.0] - 2026-12-07
+- Initialized sanitized `social-ops-agent` monorepo across X, Xiaohongshu, and Douyin.

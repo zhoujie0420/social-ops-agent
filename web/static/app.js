@@ -301,6 +301,49 @@ function updateXhsTitleCounter() {
 }
 document.getElementById("xhs-edit-title").addEventListener("input", updateXhsTitleCounter);
 
+const DOUYIN_LAYOUTS = [
+  ["cards", "cards · 卡片列表"],
+  ["comparison", "comparison · 双栏对比"],
+  ["news_quotes", "news_quotes · 热点引述"],
+  ["metrics", "metrics · 核心指标"],
+  ["grid2x2", "grid2x2 · 四宫格"],
+  ["hero_terminal", "hero_terminal · 终端特写"],
+  ["hero_cta", "hero_cta · 结尾站队"],
+];
+
+function renderBeatItemHtml(b, idx) {
+  const curLayout = b.layout || "cards";
+  const opts = DOUYIN_LAYOUTS.map(
+    ([val, label]) => `<option value="${val}" ${val === curLayout ? "selected" : ""}>${label}</option>`
+  ).join("");
+  const extraOption = DOUYIN_LAYOUTS.some(([val]) => val === curLayout)
+    ? ""
+    : `<option value="${esc(curLayout)}" selected>${esc(curLayout)}</option>`;
+  return `
+    <div class="beat-item" data-beat-idx="${idx}">
+      <div class="beat-head" style="align-items:center; gap:8px;">
+        <span>幕 ${esc(b.id || String(idx + 1).padStart(2, "0"))}</span>
+        <div class="btn-row">
+          <select class="select-input dy-beat-layout" style="width:auto; padding:3px 8px; font-size:11px;">${opts}${extraOption}</select>
+          <button type="button" class="btn btn-ghost dy-beat-del" style="padding:3px 7px; font-size:11px;" title="删除本幕">🗑</button>
+        </div>
+      </div>
+      <input class="text-input dy-beat-headline" value="${esc(b.headline || "")}" placeholder="本幕大字标题" />
+      <textarea class="textarea-input dy-beat-narration" rows="2" placeholder="本幕口播与字幕文案">${esc(b.narration || b.subtitle || "")}</textarea>
+    </div>
+  `;
+}
+
+function updateDouyinDurationEstimate() {
+  const badge = document.getElementById("dy-duration-est");
+  if (!badge) return;
+  const items = [...document.querySelectorAll("#dy-beats-list .dy-beat-narration")];
+  const chars = items.reduce((acc, el) => acc + (el.value || "").trim().length, 0);
+  const est = items.length ? Math.round((chars / 5.2 + items.length * 0.45) * 10) / 10 : 0;
+  badge.textContent = `预计时长：${est}s · ${items.length}幕（目标 30-45s）`;
+  badge.className = `badge ${est >= 25 && est <= 48 ? "badge-ok" : "badge-warn"}`;
+}
+
 function renderDouyinEpisode(epId) {
   const ep = (state.drafts?.douyin?.episodes || []).find((e) => e.id === epId);
   if (!ep) return;
@@ -330,17 +373,46 @@ function renderDouyinEpisode(epId) {
   document.getElementById("dy-edit-voice").value = ep.voice || "zh-CN-XiaoxiaoNeural";
   document.getElementById("dy-edit-theme").value = ep.theme || ep.cover?.theme || "dark";
 
-  document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b, idx) => `
-    <div class="beat-item" data-beat-idx="${idx}">
-      <div class="beat-head">
-        <span>幕 ${esc(b.id)}</span>
-        <span class="badge">${esc(b.layout || "scene")}</span>
-      </div>
-      <input class="text-input dy-beat-headline" value="${esc(b.headline || "")}" placeholder="本幕大字标题" />
-      <textarea class="textarea-input dy-beat-narration" rows="2" placeholder="本幕口播与字幕文案">${esc(b.narration || b.subtitle || "")}</textarea>
-    </div>
-  `).join("") || `<div class="empty-state">无分镜数据</div>`;
+  document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b, idx) => renderBeatItemHtml(b, idx)).join("") || `<div class="empty-state">无分镜数据</div>`;
+  updateDouyinDurationEstimate();
 }
+
+document.getElementById("dy-beats-list").addEventListener("input", (e) => {
+  if (e.target.classList.contains("dy-beat-narration")) {
+    updateDouyinDurationEstimate();
+  }
+});
+
+document.getElementById("dy-beats-list").addEventListener("click", (e) => {
+  const del = e.target.closest(".dy-beat-del");
+  if (!del) return;
+  const list = document.getElementById("dy-beats-list");
+  if (list.querySelectorAll(".beat-item").length <= 1) {
+    return showToast("至少保留 1 幕脚本");
+  }
+  del.closest(".beat-item").remove();
+  [...list.querySelectorAll(".beat-item")].forEach((el, i) => {
+    el.dataset.beatIdx = String(i);
+    el.querySelector(".beat-head span").textContent = `幕 ${String(i + 1).padStart(2, "0")}`;
+  });
+  updateDouyinDurationEstimate();
+});
+
+document.getElementById("btn-dy-add-beat").addEventListener("click", () => {
+  const list = document.getElementById("dy-beats-list");
+  const empty = list.querySelector(".empty-state");
+  if (empty) empty.remove();
+  const nextIdx = list.querySelectorAll(".beat-item").length;
+  const newBeat = {
+    id: String(nextIdx + 1).padStart(2, "0"),
+    section: `幕 ${nextIdx + 1}`,
+    layout: "cards",
+    headline: "",
+    narration: "",
+  };
+  list.insertAdjacentHTML("beforeend", renderBeatItemHtml(newBeat, nextIdx));
+  updateDouyinDurationEstimate();
+});
 
 document.getElementById("douyin-ep-select").addEventListener("change", (e) => {
   state.selectedEp = e.target.value;
@@ -384,10 +456,15 @@ function collectDouyinForm() {
   const ep = (state.drafts?.douyin?.episodes || []).find((e) => e.id === state.selectedEp);
   const origBeats = ep?.beats || [];
   const beats = [...document.querySelectorAll("#dy-beats-list .beat-item")].map((el, idx) => {
-    const orig = origBeats[idx] || { id: `${String(idx + 1).padStart(2, "0")}`, section: `幕 ${idx + 1}`, layout: "cards" };
+    const numId = String(idx + 1).padStart(2, "0");
+    const orig = origBeats[idx] || { id: numId, section: `幕 ${numId}` };
     const nar = el.querySelector(".dy-beat-narration").value.trim();
+    const layout = el.querySelector(".dy-beat-layout")?.value || orig.layout || "cards";
     return {
       ...orig,
+      id: numId,
+      section: `幕 ${numId}`,
+      layout,
       headline: el.querySelector(".dy-beat-headline").value.trim(),
       narration: nar,
       subtitle: nar,
@@ -1434,7 +1511,29 @@ function renderWorkspaces() {
     (w) => `<option value="${esc(w.slug)}">${esc(w.name)} (${esc(w.slug)})</option>`
   ).join("");
   sel.value = ws.active || "default";
+  const delBtn = document.getElementById("btn-ws-delete");
+  if (delBtn) delBtn.classList.toggle("hidden", (ws.active || "default") === "default");
+  const expBtn = document.getElementById("btn-ws-export");
+  if (expBtn) expBtn.href = `/api/workspaces/export?slug=${encodeURIComponent(ws.active || "default")}`;
 }
+
+document.getElementById("btn-ws-delete").addEventListener("click", async () => {
+  const active = state.workspaces?.active || "default";
+  if (active === "default") return;
+  try {
+    await api("/api/workspaces/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug: active }),
+    });
+    state.selectedEp = null;
+    state.currentTask = null;
+    await loadAll();
+    showToast(`🗑 已删除工作区 ${active} 并切回 default`);
+  } catch (err) {
+    showToast(`删除失败：${err.message}`);
+  }
+});
 
 function renderSkinSwatches() {
   const t = state.templates;

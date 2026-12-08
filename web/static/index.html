@@ -23,6 +23,10 @@
         <div class="ws-row">
           <select id="ws-select" class="select-input"></select>
           <button id="btn-ws-new" class="btn btn-ghost" title="新建客户/品牌工作区">＋</button>
+          <button id="btn-ws-delete" class="btn btn-ghost hidden" title="删除当前自定义工作区">🗑</button>
+        </div>
+        <div class="ws-row" style="justify-content: space-between;">
+          <a id="btn-ws-export" class="btn btn-ghost" href="/api/workspaces/export" download style="font-size:11px; padding:4px 8px; width:100%; text-align:center;">⬇ 导出脱敏备份 ZIP</a>
         </div>
         <div id="ws-create-box" class="ws-create-box hidden">
           <input id="ws-new-slug" class="text-input" type="text" placeholder="英文标识如 brand-coffee" />
@@ -457,8 +461,14 @@
                       </select>
                     </div>
                   </div>
-                  <div class="media-label">逐幕脚本（可直接修改每幕标题与口播，同步更新字幕）</div>
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <div class="media-label" style="margin:0;">逐幕脚本（可增删分镜、切换构图并同步字幕）</div>
+                    <span id="dy-duration-est" class="badge badge-info">预计时长：--s</span>
+                  </div>
                   <div id="dy-beats-list" class="beats-list"></div>
+                  <div>
+                    <button id="btn-dy-add-beat" class="btn btn-secondary" type="button">＋ 添加一幕</button>
+                  </div>
                 </div>
               </div>
             </div>

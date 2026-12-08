@@ -66,17 +66,19 @@ social-ops-agent/
 │   ├── accounts.example.yaml          # Public template (copy -> accounts.local.yaml)
 │   └── accounts.local.yaml            # Gitignored private account IDs & handles
 ├── core/
-│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | route | check-compliance | notify | serve | check-secrets
-│   ├── renderer.py                    # Headless Chrome HTML->PNG studio renderer (1200x675 X & 900x1200 5-style XHS)
+│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | route | serve | mcp | maintain | check-secrets
+│   ├── mcp_server.py                  # Safe offline stdio MCP server (no headless platform posting)
+│   ├── renderer.py                    # Headless Chrome HTML->PNG studio renderer (1200x675 X & 900x1200 XHS)
 │   ├── router.py                      # Dual-engine 1-topic -> 3-platform router (Subscription Brief $0 + BYOK API)
 │   ├── state_db.py                    # Offline SQLite attribution, calendar & report export (runtime/state.db)
-│   ├── workspaces.py                  # Multi-brand / multi-tenant runtime & config isolation manager
+│   ├── workspaces.py                  # Multi-brand isolation & sanitized ZIP workspace backup
 │   ├── guardrails.py                  # Compliance, jargon ban & deduplication validator
 │   ├── notifier.py                    # Feishu / WeWork / Telegram / DingTalk push (TrendRadar-style)
 │   ├── schemas/                       # JSON Schema contracts (analytics, drafts, policy)
 │   └── README.md                      # Unified 7-stage Agent lifecycle spec
 ├── docs/
 │   ├── ARCHITECTURE.md                # Open-source reference mapping & design spec
+│   ├── MCP.md                         # Safe stdio MCP setup for Claude Desktop / Cursor / Antigravity
 │   └── screenshots/                   # Sanitized Demo-Mode workbench screenshots
 ├── platforms/
 │   ├── x/                             # Read-only radar playbook, policy.json, 1200x675 card template, sidecar example
@@ -124,14 +126,12 @@ npm ci
 npx tsc --noEmit
 ```
 
-### Verify Environment, Tests & Privacy Hygiene
+### Verify Environment, Tests & Continuous Maintenance
 ```bash
-python3 -m unittest discover -s tests -v
-python3 core/agent_cli.py ingest
-python3 core/agent_cli.py attribution
+python3 core/agent_cli.py maintain     # One-command py_compile + unittest + check-secrets + tsc + HTTP check
+python3 core/agent_cli.py mcp          # Launch safe offline stdio MCP server (see docs/MCP.md)
 python3 core/agent_cli.py doctor
 python3 core/agent_cli.py status
-python3 core/agent_cli.py check-secrets
 ```
 
 ---
@@ -151,7 +151,7 @@ python3 core/agent_cli.py check-secrets
 - [x] **Phase 3 (Dual-Engine Creator Workbench)**: Added `core/router.py`, `agent_cli.py route`, and the `一鱼三吃创作台` Web UI supporting BOTH `$0` Subscription Agent task briefs (Antigravity / Claude Code / OpenClaw) and optional BYOK OpenAI-compatible API generation (DeepSeek / Qwen / Gemini / OpenAI).
 - [x] **Phase 4 (Product & Delivery Workbench)**: Added symmetric 5-step Studio rendering (`core/renderer.py` + Remotion `--props` + Douyin `editorial` theme), `一鱼三吃` one-click auto-render dispatch, Content Calendar & Markdown/CSV report export, `--demo` client showcase mode, Setup/Notify Web UI, `start.sh` / Docker packaging, and CI-verified `unittest` coverage.
 - [x] **Phase 5 (Open-Core Commercialization & Agency Multi-Brand)**: Dual-licensed under `AGPL-3.0` + `COMMERCIAL_LICENSE.md`, added isolated Multi-Brand Workspace switcher, and expanded X/XHS/Douyin to 13 selectable visual skins.
-- [ ] **Next**: Optional thin MCP server wrapper & commercial Pro Remotion template pack.
+- [x] **Phase 6 (Safe Offline MCP & Continuous Maintenance)**: Added `core/mcp_server.py` ([docs/MCP.md](docs/MCP.md)), sanitized workspace backup ZIP/delete, Douyin beat add/delete + speech duration gauge, `agent_cli.py maintain`, [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [ROADMAP.md](ROADMAP.md).
 
 ## License
 

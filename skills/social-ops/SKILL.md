@@ -73,9 +73,11 @@ Fix all reported `errors` (exit code `1`) before proceeding.
 
 ---
 
-## Hygiene & Diagnostics
+## Hygiene, MCP & Maintenance Diagnostics
 ```bash
 python3 core/agent_cli.py status
 python3 core/agent_cli.py doctor
 python3 core/agent_cli.py check-secrets
+python3 core/agent_cli.py maintain     # py_compile + unittest + check-secrets + tsc + HTTP probe
+python3 core/agent_cli.py mcp          # Safe offline stdio MCP server (attribution, guardrails, route, calendar)
 ```

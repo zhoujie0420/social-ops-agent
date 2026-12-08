@@ -336,6 +336,85 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(_args: argparse.Namespace) -> int:
+    from core import mcp_server
+
+    return mcp_server.serve_stdio()
+
+
+def cmd_maintain(args: argparse.Namespace) -> int:
+    import urllib.request
+
+    results: list[dict[str, object]] = []
+    all_ok = True
+
+    def record(name: str, ok: bool, detail: str) -> None:
+        nonlocal all_ok
+        results.append({"check": name, "ok": ok, "detail": detail})
+        if not ok:
+            all_ok = False
+
+    # 1. py_compile
+    py_files = [
+        str(p)
+        for folder in ("core", "web", "tests", "platforms/douyin/scripts")
+        for p in sorted((REPO_ROOT / folder).glob("*.py"))
+    ]
+    r_pyc = subprocess.run([sys.executable, "-m", "py_compile", *py_files], cwd=str(REPO_ROOT), capture_output=True, text=True)
+    record("py_compile", r_pyc.returncode == 0, f"{len(py_files)} files" if r_pyc.returncode == 0 else r_pyc.stderr.strip()[:200])
+
+    # 2. unittest
+    r_ut = subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    ut_tail = (r_ut.stderr or r_ut.stdout or "").strip().splitlines()
+    record("unittest", r_ut.returncode == 0, ut_tail[-1] if ut_tail else "ok")
+
+    # 3. check-secrets
+    r_sec = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "core" / "agent_cli.py"), "check-secrets"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    record("check_secrets", r_sec.returncode == 0, (r_sec.stdout or r_sec.stderr).strip().splitlines()[0][:160])
+
+    # 4. Remotion tsc (if node_modules present)
+    ve_dir = REPO_ROOT / "platforms" / "douyin" / "video-engine"
+    if (ve_dir / "node_modules" / ".bin" / "tsc").exists():
+        r_tsc = subprocess.run(["npx", "tsc", "--noEmit"], cwd=str(ve_dir), capture_output=True, text=True)
+        record("remotion_tsc", r_tsc.returncode == 0, "0 TS errors" if r_tsc.returncode == 0 else r_tsc.stderr.strip()[:200])
+    else:
+        results.append({"check": "remotion_tsc", "ok": True, "detail": "skipped (node_modules not installed)"})
+
+    # 5. git status clean check (optional strictness — always reported)
+    r_git = subprocess.run(["git", "status", "--porcelain"], cwd=str(REPO_ROOT), capture_output=True, text=True)
+    dirty_lines = [ln for ln in r_git.stdout.splitlines() if ln.strip()]
+    results.append({"check": "git_clean", "ok": len(dirty_lines) == 0, "detail": "clean" if not dirty_lines else f"{len(dirty_lines)} pending path(s)"})
+
+    # 6. Local Workbench HTTP health check (non-fatal if intentionally stopped)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    port = int(getattr(args, "port", 8787) or 8787)
+    try:
+        with opener.open(f"http://127.0.0.1:{port}/api/setup/status", timeout=3) as resp:
+            results.append({"check": "workbench_http", "ok": resp.status == 200, "detail": f"HTTP {resp.status} on 127.0.0.1:{port}"})
+    except Exception as exc:
+        results.append({"check": "workbench_http", "ok": False, "detail": f"not listening on {port}: {exc}"})
+
+    if getattr(args, "json", False):
+        print(json.dumps({"ok": all_ok, "checks": results}, ensure_ascii=False, indent=2))
+    else:
+        for item in results:
+            tag = "PASS" if item["ok"] else "WARN"
+            print(f"[{tag}] {item['check']}: {item['detail']}")
+        print(f"\nMaintain critical status: {'OK' if all_ok else 'FAILED'}")
+
+    return 0 if all_ok else 1
+
+
 def cmd_route(args: argparse.Namespace) -> int:
     platforms = [p.strip() for p in args.platforms.split(",") if p.strip()]
     if args.mode == "api":
@@ -391,6 +470,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--port", type=int, default=8787)
     p_srv.add_argument("--demo", action="store_true", help="Run in read-only sanitized client demo mode.")
 
+    sub.add_parser("mcp", help="Run the safe offline stdio MCP server (no headless platform writes).")
+
+    p_maint = sub.add_parser("maintain", help="Run automated repo maintenance suite (py_compile, tests, secrets, tsc, HTTP).")
+    p_maint.add_argument("--port", type=int, default=8787)
+    p_maint.add_argument("--json", action="store_true")
+
     p_route = sub.add_parser("route", help="Route 1 topic into 3 native platform drafts (Subscription brief or BYOK API).")
     p_route.add_argument("--topic", required=True)
     p_route.add_argument("--angle", default="")
@@ -413,6 +498,8 @@ def main() -> int:
         "check-compliance": cmd_check_compliance,
         "notify": cmd_notify,
         "serve": cmd_serve,
+        "mcp": cmd_mcp,
+        "maintain": cmd_maintain,
         "route": cmd_route,
     }
     return handlers[args.command](args)

@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
+import shutil
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -168,3 +171,66 @@ def apply_active_workspace() -> str:
     active = str(reg.get("active") or "default")
     apply_workspace_paths(active)
     return active
+
+
+def delete_workspace(slug: str) -> dict[str, Any]:
+    """Delete a non-default workspace directory and unregister it."""
+    clean = (slug or "").strip().lower()
+    if clean == "default" or not clean:
+        raise ValueError("Cannot delete the 'default' workspace.")
+    reg = _load_registry()
+    before = len(reg["workspaces"])
+    reg["workspaces"] = [w for w in reg["workspaces"] if w.get("slug") != clean]
+    if len(reg["workspaces"]) == before:
+        raise ValueError(f"Workspace not found: {clean}")
+
+    ws_runtime, _ = get_workspace_paths(clean)
+    target_parent = (BASE_RUNTIME_DIR / "workspaces").resolve()
+    if ws_runtime.is_relative_to(target_parent) and ws_runtime.exists():
+        shutil.rmtree(ws_runtime)
+
+    if reg.get("active") == clean:
+        reg["active"] = "default"
+    _save_registry(reg)
+    apply_workspace_paths(reg["active"])
+    return reg
+
+
+def export_workspace_zip(slug: str | None = None) -> tuple[str, bytes]:
+    """Export a sanitized workspace backup ZIP (excludes secrets, accounts.local.yaml, and media binaries)."""
+    reg = _load_registry()
+    clean = (slug or reg.get("active") or "default").strip().lower()
+    ws_runtime, _ = get_workspace_paths(clean)
+
+    buf = io.BytesIO()
+    included: list[str] = []
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        candidates: list[tuple[Path, str]] = [
+            (ws_runtime / "state.db", "state.db"),
+            (ws_runtime / "x" / "current_draft.json", "x/current_draft.json"),
+            (ws_runtime / "x" / "daily_drafts.md", "x/daily_drafts.md"),
+            (ws_runtime / "xiaohongshu" / "current_draft.json", "xiaohongshu/current_draft.json"),
+        ]
+        tasks_dir = ws_runtime / "tasks"
+        if tasks_dir.is_dir():
+            for tf in sorted(tasks_dir.glob("*.json"))[-30:]:
+                candidates.append((tf, f"tasks/{tf.name}"))
+        dy_drafts = ws_runtime / "douyin" / "drafts"
+        if dy_drafts.is_dir():
+            for ep_file in sorted(dy_drafts.glob("*/episode.json")):
+                candidates.append((ep_file, f"douyin/drafts/{ep_file.parent.name}/episode.json"))
+
+        for src, arcname in candidates:
+            if src.is_file() and src.name != "accounts.local.yaml":
+                zf.write(src, arcname=arcname)
+                included.append(arcname)
+
+        manifest = {
+            "workspace": clean,
+            "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "included_files": included,
+            "excluded": ["accounts.local.yaml", ".env", ".venv", "*.mp4", "*.mp3", "*.wav"],
+        }
+        zf.writestr("workspace_manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+
+    return f"{clean}-workspace-backup.zip", buf.getvalue()
