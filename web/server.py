@@ -14,11 +14,12 @@ import subprocess
 import sys
 import threading
 import uuid
+from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -400,6 +401,30 @@ def _demo_llm_status_payload() -> dict[str, Any]:
         "masked_key": "••••demo",
         "env_override": False,
         "presets": router.PROVIDER_PRESETS,
+    }
+
+
+def _demo_calendar_payload(month: str | None = None, platform: str | None = None) -> dict[str, Any]:
+    target_month = (month or datetime.now().strftime("%Y-%m")).strip()
+    raw = [
+        {"id": 101, "platform": "douyin", "external_id": "demo_ep06", "title": "本地 AI 助手真的能替我干活吗？30秒实测", "format_id": "v3_short_video", "status": "published", "published_at": f"{target_month}-03 09:00", "date_key": f"{target_month}-03", "views": 6200, "likes": 148, "comments": 32, "saves": 94, "shares": 41},
+        {"id": 102, "platform": "xiaohongshu", "external_id": "demo_xhs04", "title": "下班后让 AI 帮我想了个高情商推掉聚会的理由", "format_id": "life_comic", "status": "published", "published_at": f"{target_month}-05 19:30", "date_key": f"{target_month}-05", "views": 1420, "likes": 46, "comments": 18, "saves": 39, "shares": 12},
+        {"id": 103, "platform": "x", "external_id": "demo_x03", "title": "Why browser-first agent workflows beat brittle APIs", "format_id": "main_post", "status": "published", "published_at": f"{target_month}-06 22:00", "date_key": f"{target_month}-06", "views": 740, "likes": 24, "comments": 5, "saves": 17, "shares": 8},
+        {"id": 104, "platform": "douyin", "external_id": "demo_ep07", "title": "别再一套文案群发三个平台！一鱼三吃实测对比", "format_id": "v3_short_video", "status": "draft", "published_at": f"{target_month}-08 09:00", "date_key": f"{target_month}-08", "views": 0, "likes": 0, "comments": 0, "saves": 0, "shares": 0},
+        {"id": 105, "platform": "xiaohongshu", "external_id": "plan_demo01", "title": "普通人周末用 AI 整理一周账单的真实感受", "format_id": "honest_review", "status": "scheduled", "published_at": f"{target_month}-10 19:30", "date_key": f"{target_month}-10", "views": 0, "likes": 0, "comments": 0, "saves": 0, "shares": 0},
+        {"id": 106, "platform": "x", "external_id": "plan_demo02", "title": "Offline policy guardrails before headless rendering", "format_id": "main_post", "status": "scheduled", "published_at": f"{target_month}-12 10:00", "date_key": f"{target_month}-12", "views": 0, "likes": 0, "comments": 0, "saves": 0, "shares": 0},
+        {"id": 107, "platform": "douyin", "external_id": "plan_demo03", "title": "开源大模型成本再降 80%，个人创作者怎么用？", "format_id": "v3_short_video", "status": "scheduled", "published_at": f"{target_month}-15 09:00", "date_key": f"{target_month}-15", "views": 0, "likes": 0, "comments": 0, "saves": 0, "shares": 0},
+    ]
+    if platform and platform in ALLOWED_PLATFORMS:
+        raw = [it for it in raw if it["platform"] == platform]
+    return {
+        "month": target_month,
+        "items": raw,
+        "cadence": {
+            "x": "10:00 & 22:00 (Read-Only)",
+            "xiaohongshu": "19:30 Daily",
+            "douyin": "09:00 Daily",
+        },
     }
 
 
@@ -788,6 +813,16 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _send_download(self, filename: str, content_type: str, text: str) -> None:
+        raw = text.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
     def _read_json_body(self) -> dict[str, Any] | None:
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -875,7 +910,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self._serve_file_with_range(target, ctype or "application/octet-stream")
 
     def do_GET(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
         if path in ("/", "/index.html"):
             self._handle_static("index.html")
         elif path.startswith("/static/"):
@@ -886,6 +923,44 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, _get_overview_payload())
         elif path == "/api/setup/status":
             self._send_json(200, _get_setup_status_payload())
+        elif path == "/api/calendar":
+            month = (qs.get("month") or [datetime.now().strftime("%Y-%m")])[0].strip() or None
+            plat = (qs.get("platform") or [""])[0].strip().lower() or None
+            if FORCE_DEMO_MODE:
+                self._send_json(200, _demo_calendar_payload(month=month, platform=plat))
+            else:
+                if not state_db.DEFAULT_DB_PATH.exists():
+                    state_db.ingest_all()
+                items = state_db.list_calendar_items(month=month, platform=plat)
+                self._send_json(
+                    200,
+                    {
+                        "month": month or datetime.now().strftime("%Y-%m"),
+                        "items": items,
+                        "cadence": {
+                            "x": "10:00 & 22:00 (Read-Only)",
+                            "xiaohongshu": "19:30 Daily",
+                            "douyin": "09:00 Daily",
+                        },
+                    },
+                )
+        elif path == "/api/export/report":
+            fmt = (qs.get("format") or ["md"])[0].strip().lower()
+            plat = (qs.get("platform") or [""])[0].strip().lower() or None
+            if FORCE_DEMO_MODE:
+                demo_cal = _demo_calendar_payload(month=None, platform=plat)
+                demo_ov = _demo_overview_payload()
+                fname, ctype, body_text = state_db.export_report(
+                    fmt=fmt,
+                    platform=plat,
+                    override_items=demo_cal["items"],
+                    override_attr=demo_ov["attribution"],
+                )
+            else:
+                if not state_db.DEFAULT_DB_PATH.exists():
+                    state_db.ingest_all()
+                fname, ctype, body_text = state_db.export_report(fmt=fmt, platform=plat)
+            self._send_download(fname, ctype, body_text)
         elif path == "/api/hot-topics":
             if FORCE_DEMO_MODE:
                 self._send_json(200, _demo_hot_topics_payload())
@@ -1044,10 +1119,76 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             task_id = str(body.get("task_id") or "").strip()
             try:
                 res = router.dispatch_task_to_studios(task_id)
+                if body.get("auto_render"):
+                    rendered: dict[str, Any] = {}
+                    dispatched = res.get("dispatched") or {}
+                    if dispatched.get("x"):
+                        try:
+                            x_draft = _safe_json_load(RUNTIME_ROOT / "x" / "current_draft.json") or {}
+                            rendered["x"] = renderer.render_x_card(x_draft)
+                        except Exception as exc:
+                            rendered["x_error"] = str(exc)
+                    if dispatched.get("xiaohongshu"):
+                        try:
+                            xhs_draft = _safe_json_load(RUNTIME_ROOT / "xiaohongshu" / "current_draft.json") or {}
+                            rendered["xiaohongshu"] = renderer.render_xhs_cards(xhs_draft)
+                        except Exception as exc:
+                            rendered["xiaohongshu_error"] = str(exc)
+                    if dispatched.get("douyin_episode") and body.get("render_douyin", True):
+                        ep_id = str(dispatched["douyin_episode"])
+                        job_id = f"job_{uuid.uuid4().hex[:8]}"
+                        JOBS[job_id] = {"job_id": job_id, "episode_id": ep_id, "status": "running", "step": "准备任务中...", "log_tail": ""}
+                        t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, "zh-CN-XiaoxiaoNeural"), daemon=True)
+                        t.start()
+                        rendered["douyin_job_id"] = job_id
+                        rendered["douyin_episode"] = ep_id
+                    res["rendered"] = rendered
                 self._send_json(200, res)
             except FileNotFoundError as exc:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/calendar/schedule":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                item = state_db.schedule_content_item(
+                    platform=str(body.get("platform") or ""),
+                    title=str(body.get("title") or ""),
+                    scheduled_date=str(body.get("scheduled_date") or ""),
+                    format_id=str(body.get("format_id") or ""),
+                    notes=str(body.get("notes") or ""),
+                )
+                self._send_json(200, {"ok": True, "item": item})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/calendar/status":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                ok = state_db.update_content_status(int(body.get("id")), str(body.get("status") or ""))
+                if not ok:
+                    self._send_json(404, {"error": "Item not found"})
+                    return
+                self._send_json(200, {"ok": True})
+            except (TypeError, ValueError) as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/calendar/delete":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                ok = state_db.delete_content_item(int(body.get("id")))
+                if not ok:
+                    self._send_json(404, {"error": "Item not found"})
+                    return
+                self._send_json(200, {"ok": True})
+            except (TypeError, ValueError) as exc:
                 self._send_json(400, {"error": str(exc)})
         elif path == "/api/studio/x/render":
             body = self._read_json_body()

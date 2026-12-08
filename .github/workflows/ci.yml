@@ -25,7 +25,7 @@ jobs:
           cache-dependency-path: platforms/douyin/video-engine/package-lock.json
 
       - name: Syntax check Python scripts
-        run: python3 -m py_compile core/*.py web/*.py platforms/douyin/scripts/*.py
+        run: python3 -m py_compile core/*.py web/*.py tests/*.py platforms/douyin/scripts/*.py
 
       - name: Validate JSON schemas, policies, and sidecar examples
         run: |
@@ -56,6 +56,9 @@ jobs:
           ! python3 core/agent_cli.py check-compliance --platform x --body "BTC pump #Crypto"
           ! python3 core/agent_cli.py check-compliance --platform douyin --title "去小红书领资料"
           python3 core/agent_cli.py notify --title "CI Smoke Test" --body "Offline brain OK" --dry-run --json
+
+      - name: Run unit & API test suite
+        run: python3 -m unittest discover -s tests -v
 
       - name: Run privacy & secret leak check
         run: python3 core/agent_cli.py check-secrets

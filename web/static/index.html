@@ -28,6 +28,9 @@
         <button class="nav-item" data-view="studio">
           <span class="nav-dot"></span>内容审阅与草稿
         </button>
+        <button class="nav-item" data-view="calendar">
+          <span class="nav-dot"></span>排期日历与复盘
+        </button>
         <button class="nav-item" data-view="radar">
           <span class="nav-dot"></span>实时热点雷达
         </button>
@@ -194,7 +197,8 @@
                 <p class="card-sub" id="cr-results-meta"></p>
               </div>
               <div class="btn-row">
-                <button id="btn-cr-dispatch-all" class="btn btn-primary">🚀 一键全量导入三平台审阅工坊</button>
+                <button id="btn-cr-dispatch-render" class="btn btn-primary">🎨 一键导入并自动出图/出片</button>
+                <button id="btn-cr-dispatch-all" class="btn btn-secondary">🚀 仅导入三平台工坊</button>
                 <button id="btn-cr-apply-x" class="btn btn-secondary">📝 仅写 X 草稿</button>
                 <button id="btn-cr-push" class="btn btn-secondary">📲 整包推送飞书</button>
               </div>
@@ -431,6 +435,97 @@
                   <div id="dy-beats-list" class="beats-list"></div>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: CALENDAR & REPORT EXPORT -->
+        <section id="view-calendar" class="view-panel hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">跨平台排期日历与复盘导出</h2>
+                <p class="card-sub" id="cal-cadence-note">默认节奏：抖音 09:00 日更 · 小红书 19:30 日更 · X 10:00/22:00 零写入雷达</p>
+              </div>
+              <div class="btn-row">
+                <button id="btn-cal-prev" class="btn btn-ghost">‹ 上月</button>
+                <span id="cal-month-label" class="badge badge-info">2026-12</span>
+                <button id="btn-cal-next" class="btn btn-ghost">下月 ›</button>
+                <div class="pill-group" id="cal-filter-pills">
+                  <button class="pill active" data-plat="all">全部</button>
+                  <button class="pill" data-plat="douyin">抖音</button>
+                  <button class="pill" data-plat="xiaohongshu">小红书</button>
+                  <button class="pill" data-plat="x">X</button>
+                </div>
+                <button id="btn-cal-toggle-add" class="btn btn-primary">＋ 新增排期</button>
+                <a id="btn-export-md" class="btn btn-secondary" href="/api/export/report?format=md" download>⬇ 导出 Markdown 周报</a>
+                <a id="btn-export-csv" class="btn btn-secondary" href="/api/export/report?format=csv" download>⬇ 导出 CSV 表格</a>
+              </div>
+            </div>
+
+            <div id="cal-add-form" class="banner banner-info hidden">
+              <div class="form-grid-4">
+                <div class="form-field">
+                  <label>平台</label>
+                  <select id="cal-add-platform" class="select-input">
+                    <option value="xiaohongshu">小红书 (Xiaohongshu)</option>
+                    <option value="douyin">抖音 (Douyin)</option>
+                    <option value="x">X (Twitter)</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>计划发布日期</label>
+                  <input id="cal-add-date" class="text-input" type="date" />
+                </div>
+                <div class="form-field">
+                  <label>版式 / 策略标签</label>
+                  <input id="cal-add-format" class="text-input" type="text" placeholder="life_comic / v3_short_video" />
+                </div>
+                <div class="form-field">
+                  <label>选题标题</label>
+                  <input id="cal-add-title" class="text-input" type="text" placeholder="输入计划发布的选题标题..." />
+                </div>
+              </div>
+              <div class="form-actions">
+                <span class="text-muted">写入本地 SQLite content_items（status = scheduled）</span>
+                <button id="btn-cal-add-save" class="btn btn-primary">💾 加入排期</button>
+              </div>
+            </div>
+
+            <div class="cal-legend">
+              <span><i class="cal-dot dot-published"></i> 已发布 (published)</span>
+              <span><i class="cal-dot dot-scheduled"></i> 计划排期 (scheduled)</span>
+              <span><i class="cal-dot dot-draft"></i> 草稿 (draft)</span>
+              <span class="badge chip-douyin">抖音</span>
+              <span class="badge chip-xiaohongshu">小红书</span>
+              <span class="badge chip-x">X</span>
+            </div>
+
+            <div id="cal-grid" class="cal-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">本月发布与排期明细台账</h2>
+                <p class="card-sub">支持直接标记已发布或删除过期排期，并与上方 Markdown / CSV 报表同步</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>日期</th>
+                    <th>平台</th>
+                    <th>状态</th>
+                    <th>版式</th>
+                    <th>标题 / 选题</th>
+                    <th>浏览 / 点赞 / 收藏</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="cal-table-body"></tbody>
+              </table>
             </div>
           </div>
         </section>

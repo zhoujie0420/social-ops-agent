@@ -12,11 +12,16 @@
 |---|---|
 | ![Overview](docs/screenshots/workbench-overview.png) | ![Creator Studio](docs/screenshots/workbench-creator.png) |
 
-| 三端审阅工坊 (5-Step Studio & Editorial Theme) | 开箱体检、账号绑定与多渠道推送 (Setup & Notify) |
+| 三端审阅工坊 (5-Step Studio & Editorial Theme) | 排期日历与报表导出 (Calendar & Export) |
 |---|---|
-| ![Studio](docs/screenshots/workbench-studio.png) | ![Settings](docs/screenshots/workbench-settings.png) |
+| ![Studio](docs/screenshots/workbench-studio.png) | ![Calendar](docs/screenshots/workbench-calendar.png) |
 
-- **完全对称的 5 步发布闭环**：X / 小红书 / 抖音三端统一支持 `① 在线编辑 → ② 渲染图/视频 → ③ 合规质检 → ④ 复制/推飞书 → ⑤ 标记已发布入库`。
+| 开箱体检、账号绑定与多渠道推送 (Setup & Notify) | |
+|---|---|
+| ![Settings](docs/screenshots/workbench-settings.png) | |
+
+- **完全对称的 5 步发布闭环**：X / 小红书 / 抖音三端统一支持 `① 在线编辑 → ② 渲染图/视频 → ③ 合规质检 → ④ 复制/推飞书 → ⑤ 标记已发布入库`，并支持在创作台 **「一键导入并自动出图/出片」**。
+- **排期日历与复盘报表导出**：内置跨平台月历排期管理（支持新增排期、状态流转、平台筛选）以及一键导出 **Markdown 执行周报** 与 **UTF-8 BOM CSV 数据表**。
 - **双模式创作路由（`$0` 零额外成本 vs BYOK API）**：支持直接生成含上下文的 **订阅制 Agent 任务单** 喂给 Antigravity / Claude Code / OpenClaw，也支持配置 DeepSeek / 通义千问 / Gemini / OpenAI 兼容 Key 一键直出并自动合规修复。
 - **开箱即用零污染渲染**：Remotion 视频与卡片渲染统一通过临时 `--props` 与 `calculateMetadata` 动态注入数据，**绝不污染 Git 追踪的模板源码**；支持 **科技暗黑风 (`dark`)** 与 **报刊编辑风 (`editorial`)** 一键切换。
 - **开箱体检 & `--demo` 客户演示模式**：在 Web UI 内直接完成本地配置检查、账号标识绑定与飞书/企微/Telegram/钉钉 Webhook 脱敏配置；启动时加 `--demo` 即进入纯只读商业演示态，不触碰任何本地隐私文件。
@@ -76,9 +81,11 @@ social-ops-agent/
 │   └── douyin/                        # v3.0 strategy, policy.json, portable Python scripts, Remotion engine (dark + editorial themes)
 ├── skills/
 │   └── social-ops/SKILL.md            # Standard Agent Skill (local browser + official CLI first)
+├── tests/
+│   └── test_core.py                   # Zero-dependency unittest suite (guardrails, calendar/export, notifier, router, demo API)
 ├── web/
 │   ├── server.py                      # Zero-dependency local Web Operations Workbench & REST API (+ --demo mode)
-│   └── static/                        # Dark/Light SaaS UI (Overview, Creator, Studio, Radar, Guardrails Lab, Setup & Settings)
+│   └── static/                        # Dark/Light SaaS UI (Overview, Creator, Studio, Calendar, Radar, Guardrails, Settings)
 ├── start.sh                           # One-command local launcher (auto-initializes accounts.local.yaml)
 ├── Dockerfile & docker-compose.yml    # Containerized Web Workbench deployment
 └── runtime/                           # 100% gitignored live analytics, state.db, drafts, TTS venv, rendered assets
@@ -114,8 +121,9 @@ npm ci
 npx tsc --noEmit
 ```
 
-### Verify Environment & Privacy Hygiene
+### Verify Environment, Tests & Privacy Hygiene
 ```bash
+python3 -m unittest discover -s tests -v
 python3 core/agent_cli.py ingest
 python3 core/agent_cli.py attribution
 python3 core/agent_cli.py doctor
@@ -138,7 +146,8 @@ python3 core/agent_cli.py check-secrets
 - [x] **Phase 1**: Unified monorepo, sanitized playbooks, portable Douyin scripts, shared schemas, `agent_cli.py`, and CI checks.
 - [x] **Phase 2 (Offline Brain)**: Added `state_db.py`, `guardrails.py`, `notifier.py`, `platforms/*/policy.json`, and `skills/social-ops/SKILL.md` — keeping execution strictly on safe local browser profiles + official CLIs rather than risky headless posting MCPs.
 - [x] **Phase 3 (Dual-Engine Creator Workbench)**: Added `core/router.py`, `agent_cli.py route`, and the `一鱼三吃创作台` Web UI supporting BOTH `$0` Subscription Agent task briefs (Antigravity / Claude Code / OpenClaw) and optional BYOK OpenAI-compatible API generation (DeepSeek / Qwen / Gemini / OpenAI).
-- [ ] **Next (Optional Product Polish)**: One-click asset rendering triggers directly from Creator Studio + optional thin MCP wrapper for remote/non-CLI clients.
+- [x] **Phase 4 (Product & Delivery Workbench)**: Added symmetric 5-step Studio rendering (`core/renderer.py` + Remotion `--props` + Douyin `editorial` theme), `一鱼三吃` one-click auto-render dispatch, Content Calendar & Markdown/CSV report export, `--demo` client showcase mode, Setup/Notify Web UI, `start.sh` / Docker packaging, and CI-verified `unittest` coverage.
+- [ ] **Next (Commercialization)**: License/Open-Core boundary (`AGPL-3.0` vs Pro templates) & optional thin MCP wrapper for remote/non-CLI clients.
 
 ## License
 

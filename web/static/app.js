@@ -11,6 +11,9 @@ const state = {
   llmStatus: null,
   notifyStatus: null,
   setupStatus: null,
+  calendar: null,
+  calMonth: new Date().toISOString().slice(0, 7),
+  calPlat: "all",
   tasks: [],
   currentTask: null,
   selectedEp: null,
@@ -20,6 +23,7 @@ const VIEW_TITLES = {
   overview: "总览看板",
   creator: "一鱼三吃创作台",
   studio: "内容审阅与草稿中心",
+  calendar: "排期日历与复盘",
   radar: "实时热点雷达",
   guardrails: "离线风控质检台",
   settings: "策略配置与通知中心",
@@ -558,28 +562,17 @@ document.getElementById("btn-dy-save").addEventListener("click", async () => {
   showToast(`✅ 已保存 ${state.selectedEp} 脚本`);
 });
 
-document.getElementById("btn-dy-render").addEventListener("click", async () => {
-  if (!state.selectedEp) return;
-  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(collectDouyinForm()),
-  });
+function pollDouyinRenderJob(jobId) {
   const btn = document.getElementById("btn-dy-render");
   const statusEl = document.getElementById("dy-render-status");
   btn.disabled = true;
+  statusEl.className = "banner banner-info";
   statusEl.classList.remove("hidden");
   statusEl.textContent = "⏳ 正在启动 Edge-TTS 与 Remotion 渲染任务...";
 
-  const jobRes = await api("/api/studio/douyin/render", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ episode_id: state.selectedEp, voice: document.getElementById("dy-edit-voice").value }),
-  });
-
   const poll = setInterval(async () => {
     try {
-      const j = await api(`/api/jobs/${encodeURIComponent(jobRes.job_id)}`);
+      const j = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
       statusEl.textContent = `⏳ ${j.episode_id}：${j.step}`;
       if (j.status === "done" || j.status === "error") {
         clearInterval(poll);
@@ -599,6 +592,21 @@ document.getElementById("btn-dy-render").addEventListener("click", async () => {
       statusEl.textContent = `⚠️ 状态轮询异常：${err.message}`;
     }
   }, 2000);
+}
+
+document.getElementById("btn-dy-render").addEventListener("click", async () => {
+  if (!state.selectedEp) return;
+  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(collectDouyinForm()),
+  });
+  const jobRes = await api("/api/studio/douyin/render", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ episode_id: state.selectedEp, voice: document.getElementById("dy-edit-voice").value }),
+  });
+  pollDouyinRenderJob(jobRes.job_id);
 });
 
 document.getElementById("btn-dy-check").addEventListener("click", async () => {
@@ -1185,6 +1193,34 @@ document.getElementById("btn-cr-import").addEventListener("click", async () => {
   }
 });
 
+document.getElementById("btn-cr-dispatch-render").addEventListener("click", async () => {
+  if (!state.currentTask?.task_id) return;
+  const btn = document.getElementById("btn-cr-dispatch-render");
+  btn.disabled = true;
+  btn.textContent = "⏳ 正在分发并渲染三端视觉资产...";
+  try {
+    const res = await api("/api/router/dispatch-all", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: state.currentTask.task_id, auto_render: true, render_douyin: true }),
+    });
+    if (res.dispatched?.douyin_episode) {
+      state.selectedEp = res.dispatched.douyin_episode;
+    }
+    await loadAll();
+    switchView("studio");
+    if (res.rendered?.douyin_job_id) {
+      pollDouyinRenderJob(res.rendered.douyin_job_id);
+    }
+    showToast(`🎨 X/小红书已出图，抖音 ${res.dispatched?.douyin_episode || ""} 后台出片中`);
+  } catch (err) {
+    showToast(`⚠️ 自动出图/出片失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🎨 一键导入并自动出图/出片";
+  }
+});
+
 document.getElementById("btn-cr-dispatch-all").addEventListener("click", async () => {
   if (!state.currentTask?.task_id) return;
   try {
@@ -1239,6 +1275,151 @@ document.getElementById("btn-cr-push").addEventListener("click", async () => {
   }
 });
 
+// Calendar & Export
+async function loadCalendar() {
+  const qs = new URLSearchParams({ month: state.calMonth });
+  if (state.calPlat !== "all") qs.set("platform", state.calPlat);
+  state.calendar = await api(`/api/calendar?${qs.toString()}`);
+  renderCalendar();
+}
+
+function shiftCalMonth(delta) {
+  const [y, m] = state.calMonth.split("-").map(Number);
+  const dt = new Date(y, m - 1 + delta, 1);
+  state.calMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+  loadCalendar().catch((err) => showToast(err.message));
+}
+
+function renderCalendar() {
+  const data = state.calendar || { month: state.calMonth, items: [] };
+  const items = data.items || [];
+  document.getElementById("cal-month-label").textContent = state.calMonth;
+
+  const platSuffix = state.calPlat !== "all" ? `&platform=${encodeURIComponent(state.calPlat)}` : "";
+  document.getElementById("btn-export-md").href = `/api/export/report?format=md${platSuffix}`;
+  document.getElementById("btn-export-csv").href = `/api/export/report?format=csv${platSuffix}`;
+
+  const byDate = {};
+  items.forEach((it) => {
+    const dk = it.date_key || "";
+    if (!dk) return;
+    byDate[dk] = byDate[dk] || [];
+    byDate[dk].push(it);
+  });
+
+  const [yr, mo] = state.calMonth.split("-").map(Number);
+  const first = new Date(yr, mo - 1, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const totalCells = Math.ceil((lead + daysInMonth) / 7) * 7;
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const dows = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    .map((d) => `<div class="cal-dow">${d}</div>`)
+    .join("");
+
+  const cells = [];
+  for (let i = 0; i < totalCells; i++) {
+    const dayOffset = i - lead + 1;
+    const cellDate = new Date(yr, mo - 1, dayOffset);
+    const dk = `${cellDate.getFullYear()}-${String(cellDate.getMonth() + 1).padStart(2, "0")}-${String(cellDate.getDate()).padStart(2, "0")}`;
+    const isOutside = cellDate.getMonth() !== mo - 1;
+    const isToday = dk === todayStr;
+    const dayItems = byDate[dk] || [];
+    const chips = dayItems.slice(0, 3).map((it) => `
+      <div class="cal-chip chip-${esc(it.platform)}" title="${esc(it.title)} (${esc(it.status)})">
+        <span class="cal-dot dot-${esc(it.status || "draft")}"></span>${esc(it.title)}
+      </div>
+    `).join("") + (dayItems.length > 3 ? `<div class="text-muted" style="font-size:10px;">+${dayItems.length - 3} 更多</div>` : "");
+    cells.push(`
+      <div class="cal-cell${isOutside ? " is-outside" : ""}${isToday ? " is-today" : ""}">
+        <div class="cal-day-num"><span>${cellDate.getDate()}</span><span>${dayItems.length ? `${dayItems.length}条` : ""}</span></div>
+        ${chips}
+      </div>
+    `);
+  }
+  document.getElementById("cal-grid").innerHTML = dows + cells.join("");
+
+  document.getElementById("cal-table-body").innerHTML = items.map((it) => `
+    <tr>
+      <td>${esc(it.date_key || it.published_at || "-")}</td>
+      <td><span class="badge chip-${esc(it.platform)}">${esc(it.platform)}</span></td>
+      <td><span class="badge ${it.status === "published" ? "badge-ok" : it.status === "scheduled" ? "badge-warn" : ""}">${esc(it.status || "-")}</span></td>
+      <td><code>${esc(it.format_id || "-")}</code></td>
+      <td>${esc(it.title || "")}</td>
+      <td>${it.views ?? 0} / ${it.likes ?? 0} / ${it.saves ?? 0}</td>
+      <td>
+        <div class="btn-row">
+          ${it.status !== "published" ? `<button class="btn btn-ghost cal-act-pub" data-id="${it.id}">✅ 已发布</button>` : ""}
+          <button class="btn btn-ghost cal-act-del" data-id="${it.id}">🗑</button>
+        </div>
+      </td>
+    </tr>
+  `).join("") || `<tr><td colspan="7" class="text-muted">本月暂无记录，可点击右上角「新增排期」添加</td></tr>`;
+}
+
+document.getElementById("btn-cal-prev").addEventListener("click", () => shiftCalMonth(-1));
+document.getElementById("btn-cal-next").addEventListener("click", () => shiftCalMonth(1));
+document.getElementById("cal-filter-pills").addEventListener("click", (e) => {
+  const pill = e.target.closest(".pill");
+  if (!pill) return;
+  state.calPlat = pill.dataset.plat;
+  document.querySelectorAll("#cal-filter-pills .pill").forEach((el) => el.classList.toggle("active", el === pill));
+  loadCalendar().catch((err) => showToast(err.message));
+});
+document.getElementById("btn-cal-toggle-add").addEventListener("click", () => {
+  const form = document.getElementById("cal-add-form");
+  form.classList.toggle("hidden");
+  if (!document.getElementById("cal-add-date").value) {
+    document.getElementById("cal-add-date").value = new Date().toISOString().slice(0, 10);
+  }
+});
+document.getElementById("btn-cal-add-save").addEventListener("click", async () => {
+  try {
+    await api("/api/calendar/schedule", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform: document.getElementById("cal-add-platform").value,
+        scheduled_date: document.getElementById("cal-add-date").value,
+        format_id: document.getElementById("cal-add-format").value.trim(),
+        title: document.getElementById("cal-add-title").value.trim(),
+      }),
+    });
+    document.getElementById("cal-add-title").value = "";
+    document.getElementById("cal-add-form").classList.add("hidden");
+    await loadCalendar();
+    showToast("✅ 已加入本月排期日历");
+  } catch (err) {
+    showToast(`添加失败：${err.message}`);
+  }
+});
+document.getElementById("cal-table-body").addEventListener("click", async (e) => {
+  const pubBtn = e.target.closest(".cal-act-pub");
+  const delBtn = e.target.closest(".cal-act-del");
+  try {
+    if (pubBtn) {
+      await api("/api/calendar/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: Number(pubBtn.dataset.id), status: "published" }),
+      });
+      await loadCalendar();
+      showToast("✅ 已标记为 published");
+    } else if (delBtn) {
+      await api("/api/calendar/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: Number(delBtn.dataset.id) }),
+      });
+      await loadCalendar();
+      showToast("🗑 已删除该条排期记录");
+    }
+  } catch (err) {
+    showToast(`操作失败：${err.message}`);
+  }
+});
+
 // Sync button
 document.getElementById("btn-sync").addEventListener("click", async () => {
   await api("/api/sync", { method: "POST" });
@@ -1247,7 +1428,9 @@ document.getElementById("btn-sync").addEventListener("click", async () => {
 });
 
 async function loadAll() {
-  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData] = await Promise.all([
+  const calQs = new URLSearchParams({ month: state.calMonth });
+  if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
+  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData] = await Promise.all([
     api("/api/overview"),
     api("/api/drafts"),
     api("/api/hot-topics"),
@@ -1256,6 +1439,7 @@ async function loadAll() {
     api("/api/llm/status"),
     api("/api/setup/status"),
     api("/api/tasks"),
+    api(`/api/calendar?${calQs.toString()}`),
   ]);
   state.overview = overview;
   state.drafts = drafts;
@@ -1264,9 +1448,11 @@ async function loadAll() {
   state.llmStatus = llmStatus;
   state.setupStatus = setupStatus;
   state.tasks = tasksData.tasks || [];
+  state.calendar = calData;
 
   renderOverview();
   renderDrafts();
+  renderCalendar();
   renderHotTopics();
   renderPolicyForm();
   renderSetupStatus();

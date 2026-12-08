@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 import sqlite3
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -543,3 +546,252 @@ def mark_published(
         "format_id": format_id,
         "published_at": pub_str,
     }
+
+
+def _extract_date_key(published_at: str | None, updated_at: str | None) -> str:
+    for candidate in (published_at or "", updated_at or ""):
+        dt = _parse_dt_loose(candidate)
+        if dt is not None:
+            return dt.strftime("%Y-%m-%d")
+        m = re.match(r"^(\d{4}-\d{2}-\d{2})", candidate.strip())
+        if m:
+            return m.group(1)
+    return ""
+
+
+def list_calendar_items(
+    month: str | None = None,
+    platform: str | None = None,
+    db_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """List scheduled, draft, and published content items ordered by date_key DESC."""
+    conn = _connect(db_path)
+    try:
+        if platform and platform in ("x", "xiaohongshu", "douyin"):
+            rows = conn.execute(
+                """
+                SELECT id, platform, external_id, title, format_id, status, published_at,
+                       views, likes, comments, saves, shares, extra_json, updated_at
+                FROM content_items
+                WHERE platform = ?
+                ORDER BY id DESC
+                """,
+                (platform,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT id, platform, external_id, title, format_id, status, published_at,
+                       views, likes, comments, saves, shares, extra_json, updated_at
+                FROM content_items
+                ORDER BY id DESC
+                """
+            ).fetchall()
+    finally:
+        conn.close()
+
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        dk = _extract_date_key(item.get("published_at"), item.get("updated_at"))
+        if month and not dk.startswith(month):
+            continue
+        item["date_key"] = dk
+        items.append(item)
+
+    items.sort(key=lambda x: (x.get("date_key") or "", int(x.get("id") or 0)), reverse=True)
+    return items
+
+
+def schedule_content_item(
+    platform: str,
+    title: str,
+    scheduled_date: str,
+    format_id: str = "",
+    notes: str = "",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Insert a new planned/scheduled item into content_items."""
+    plat = (platform or "").strip().lower()
+    if plat not in ("x", "xiaohongshu", "douyin"):
+        raise ValueError(f"Invalid platform: {platform}")
+    clean_title = (title or "").strip()
+    clean_date = (scheduled_date or "").strip()
+    if not clean_title:
+        raise ValueError("title is required")
+    if not re.match(r"^\d{4}-\d{2}-\d{2}", clean_date):
+        raise ValueError("scheduled_date must start with YYYY-MM-DD")
+
+    uid = uuid.uuid4().hex[:8]
+    external_id = f"plan_{uid}"
+    now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+    extra = json.dumps({"notes": (notes or "").strip()}, ensure_ascii=False)
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO content_items (
+                platform, external_id, title, format_id, status, published_at,
+                views, likes, comments, saves, shares, extra_json, updated_at
+            ) VALUES (?, ?, ?, ?, 'scheduled', ?, 0, 0, 0, 0, 0, ?, ?)
+            """,
+            (plat, external_id, clean_title, (format_id or "planned").strip(), clean_date, extra, now_iso),
+        )
+        item_id = cur.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "id": item_id,
+        "platform": plat,
+        "external_id": external_id,
+        "title": clean_title,
+        "format_id": (format_id or "planned").strip(),
+        "status": "scheduled",
+        "published_at": clean_date,
+        "date_key": _extract_date_key(clean_date, now_iso),
+        "views": 0,
+        "likes": 0,
+        "comments": 0,
+        "saves": 0,
+        "shares": 0,
+        "extra_json": extra,
+        "updated_at": now_iso,
+    }
+
+
+def update_content_status(item_id: int, status: str, db_path: Path | None = None) -> bool:
+    """Update status ('scheduled' | 'draft' | 'published') for a content item."""
+    if status not in ("scheduled", "draft", "published"):
+        raise ValueError(f"Invalid status: {status}")
+    now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute(
+            "UPDATE content_items SET status = ?, updated_at = ? WHERE id = ?",
+            (status, now_iso, int(item_id)),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def delete_content_item(item_id: int, db_path: Path | None = None) -> bool:
+    """Delete a content item from SQLite by primary key ID."""
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute("DELETE FROM content_items WHERE id = ?", (int(item_id),))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def export_report(
+    fmt: str = "md",
+    platform: str | None = None,
+    db_path: Path | None = None,
+    override_items: list[dict[str, Any]] | None = None,
+    override_attr: dict[str, Any] | None = None,
+) -> tuple[str, str, str]:
+    """Generate a downloadable Markdown or CSV analytics & content calendar report."""
+    clean_fmt = (fmt or "md").strip().lower()
+    items = override_items if override_items is not None else list_calendar_items(platform=platform, db_path=db_path)
+    attr = override_attr if override_attr is not None else get_attribution(platform=platform, db_path=db_path)
+
+    if clean_fmt == "csv":
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf)
+        writer.writerow(["Date", "Platform", "Status", "Format", "Title", "Views", "Likes", "Comments", "Saves", "Shares"])
+        for it in items:
+            writer.writerow(
+                [
+                    it.get("date_key") or _extract_date_key(it.get("published_at"), it.get("updated_at")),
+                    it.get("platform") or "",
+                    it.get("status") or "",
+                    it.get("format_id") or "",
+                    it.get("title") or "",
+                    int(it.get("views") or 0),
+                    int(it.get("likes") or 0),
+                    int(it.get("comments") or 0),
+                    int(it.get("saves") or 0),
+                    int(it.get("shares") or 0),
+                ]
+            )
+        return "social-ops-report.csv", "text/csv; charset=utf-8", buf.getvalue()
+
+    # Default: Markdown executive report
+    generated_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
+    by_plat: dict[str, dict[str, int]] = {}
+    for it in items:
+        p = str(it.get("platform") or "other")
+        st = by_plat.setdefault(p, {"count": 0, "published": 0, "scheduled": 0, "views": 0, "likes": 0, "saves": 0})
+        st["count"] += 1
+        if it.get("status") == "published":
+            st["published"] += 1
+        elif it.get("status") == "scheduled":
+            st["scheduled"] += 1
+        st["views"] += int(it.get("views") or 0)
+        st["likes"] += int(it.get("likes") or 0)
+        st["saves"] += int(it.get("saves") or 0)
+
+    lines = [
+        "# Social Ops Agent · Multi-Platform Content & Attribution Report",
+        "",
+        f"- Generated: `{generated_at}`",
+        f"- Scope: `{platform or 'all platforms'}`",
+        f"- Total Tracked Items: `{len(items)}`",
+        "",
+        "## 1. Platform Totals",
+        "",
+        "| Platform | Items | Published | Scheduled | Total Views | Total Likes | Total Saves |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    if by_plat:
+        for plat, st in sorted(by_plat.items()):
+            lines.append(
+                f"| {plat} | {st['count']} | {st['published']} | {st['scheduled']} | {st['views']} | {st['likes']} | {st['saves']} |"
+            )
+    else:
+        lines.append("| (none) | 0 | 0 | 0 | 0 | 0 | 0 |")
+
+    lines.extend(
+        [
+            "",
+            "## 2. Format Win-Rate Attribution",
+            "",
+            "| Platform | Format | Count | Avg Views | Max Views | Avg Likes | Avg Saves |",
+            "|---|---|---:|---:|---:|---:|---:|",
+        ]
+    )
+    formats = attr.get("formats") or []
+    if formats:
+        for fm in formats:
+            lines.append(
+                f"| {fm.get('platform', '')} | `{fm.get('format_id', '')}` | {fm.get('item_count', 0)} | "
+                f"{fm.get('avg_views', 0)} | {fm.get('max_views', 0)} | {fm.get('avg_likes', 0)} | {fm.get('avg_saves', 0)} |"
+            )
+    else:
+        lines.append("| (none) | - | 0 | 0 | 0 | 0 | 0 |")
+
+    lines.extend(
+        [
+            "",
+            "## 3. Content & Calendar Ledger",
+            "",
+            "| Date | Platform | Status | Format | Title | Views | Likes | Saves |",
+            "|---|---|---|---|---|---:|---:|---:|",
+        ]
+    )
+    for it in items:
+        dk = it.get("date_key") or _extract_date_key(it.get("published_at"), it.get("updated_at"))
+        safe_title = str(it.get("title") or "").replace("|", "\\|").replace("\n", " ")[:90]
+        lines.append(
+            f"| {dk} | {it.get('platform', '')} | {it.get('status', '')} | `{it.get('format_id', '')}` | "
+            f"{safe_title} | {int(it.get('views') or 0)} | {int(it.get('likes') or 0)} | {int(it.get('saves') or 0)} |"
+        )
+
+    return "social-ops-report.md", "text/markdown; charset=utf-8", "\n".join(lines) + "\n"

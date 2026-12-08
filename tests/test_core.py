@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Zero-dependency unittest suite covering guardrails, state_db, notifier, router, and Demo HTTP APIs."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from core import guardrails, notifier, router, state_db  # noqa: E402
+from web import server  # noqa: E402
+
+
+class TestGuardrails(unittest.TestCase):
+    def test_x_guardrails(self) -> None:
+        ok = guardrails.check_content(
+            platform="x",
+            body="real yields above 3% make high-beta leverage fragile into wednesday.",
+        )
+        self.assertTrue(ok["passed"], ok)
+
+        bad_tag = guardrails.check_content(platform="x", body="Markets moving fast #Crypto")
+        self.assertFalse(bad_tag["passed"])
+
+        bad_bot = guardrails.check_content(
+            platform="x",
+            body="Agreed, watching closely.",
+            target_handle="@watcherguru",
+            is_reply=True,
+        )
+        self.assertFalse(bad_bot["passed"])
+
+    def test_xiaohongshu_guardrails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "xhs_empty.db"
+            bad = guardrails.check_content(
+                platform="xiaohongshu",
+                title="用Agent自动化Workflow",
+                body="今天分享一个实用经验。",
+                db_path=db_path,
+            )
+            self.assertFalse(bad["passed"])
+
+            good = guardrails.check_content(
+                platform="xiaohongshu",
+                title="下班后让AI帮我想个理由",
+                body="晚上下班实在太累，花了5分钟让它帮我想了一段发给同事的话，语气很自然。",
+                format_id="life_comic",
+                db_path=db_path,
+            )
+            self.assertTrue(good["passed"], good)
+
+    def test_douyin_guardrails(self) -> None:
+        bad_divert = guardrails.check_content(
+            platform="douyin",
+            title="去小红书找我领资料 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划",
+            body="欢迎来看",
+        )
+        self.assertFalse(bad_divert["passed"])
+
+        missing_tag = guardrails.check_content(
+            platform="douyin",
+            title="普通人怎么用AI省时间 #AI",
+            body="普通人用手机就能试",
+        )
+        self.assertTrue(missing_tag["passed"])
+        self.assertTrue(missing_tag["warnings"])
+
+
+class TestStateDbCalendarAndExport(unittest.TestCase):
+    def test_calendar_crud_attribution_and_export(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "test_state.db"
+
+            sched = state_db.schedule_content_item(
+                platform="xiaohongshu",
+                title="周末用AI整理一周账单的真实体验",
+                scheduled_date="2026-12-18",
+                format_id="honest_review",
+                notes="周末生活向",
+                db_path=db_path,
+            )
+            self.assertEqual(sched["status"], "scheduled")
+            self.assertEqual(sched["date_key"], "2026-12-18")
+
+            pub = state_db.mark_published(
+                platform="douyin",
+                external_id="dy_test_01",
+                title="30秒实测本地自动化工具 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划",
+                format_id="v3_short_video",
+                db_path=db_path,
+            )
+            self.assertTrue(pub["ok"])
+
+            dec_items = state_db.list_calendar_items(month="2026-12", db_path=db_path)
+            self.assertTrue(any(it["id"] == sched["id"] for it in dec_items))
+
+            xhs_items = state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path)
+            self.assertEqual(len(xhs_items), 1)
+
+            updated = state_db.update_content_status(sched["id"], "published", db_path=db_path)
+            self.assertTrue(updated)
+            after_pub = state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path)
+            self.assertEqual(after_pub[0]["status"], "published")
+
+            attr = state_db.get_attribution(db_path=db_path)
+            self.assertGreaterEqual(len(attr["formats"]), 2)
+
+            fname_md, ctype_md, md_body = state_db.export_report(fmt="md", db_path=db_path)
+            self.assertEqual(fname_md, "social-ops-report.md")
+            self.assertIn("text/markdown", ctype_md)
+            self.assertIn("周末用AI整理一周账单的真实体验", md_body)
+
+            fname_csv, ctype_csv, csv_body = state_db.export_report(fmt="csv", db_path=db_path)
+            self.assertEqual(fname_csv, "social-ops-report.csv")
+            self.assertIn("text/csv", ctype_csv)
+            self.assertTrue(csv_body.startswith("\ufeffDate,Platform,Status,Format,Title"))
+
+            deleted = state_db.delete_content_item(sched["id"], db_path=db_path)
+            self.assertTrue(deleted)
+            self.assertEqual(state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path), [])
+
+
+class TestNotifierConfig(unittest.TestCase):
+    def test_save_preserves_blank_secret_and_dry_run(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_cfg = Path(td) / "accounts.local.yaml"
+            orig_path = notifier.LOCAL_CONFIG_PATH
+            notifier.LOCAL_CONFIG_PATH = tmp_cfg
+            try:
+                notifier.save_notification_config(
+                    enabled=True,
+                    feishu_webhook="https://example.invalid/hook/unit1234",
+                )
+                notifier.save_notification_config(enabled=False, feishu_webhook="")
+                parsed = notifier._parse_notification_yaml(tmp_cfg)
+                self.assertFalse(parsed["enabled"])
+                self.assertEqual(
+                    parsed["channels"]["feishu"]["webhook_url"],
+                    "https://example.invalid/hook/unit1234",
+                )
+
+                res = notifier.send_notification("Unit Test Title", "Unit Test Body", dry_run=True)
+                self.assertTrue(res["dry_run"])
+                self.assertIn("feishu#1", res["configured_channels"])
+            finally:
+                notifier.LOCAL_CONFIG_PATH = orig_path
+
+
+class TestRouterBriefAndImport(unittest.TestCase):
+    def test_build_brief_and_import_markdown_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            tasks_dir = rt / "tasks"
+            db_path = rt / "state.db"
+
+            orig_rt = router.RUNTIME_DIR
+            orig_tasks = router.TASKS_DIR
+            orig_db = state_db.DEFAULT_DB_PATH
+            router.RUNTIME_DIR = rt
+            router.TASKS_DIR = tasks_dir
+            state_db.DEFAULT_DB_PATH = db_path
+            try:
+                brief = router.build_multiplatform_brief(
+                    topic="个人创作者如何低成本落地本地自动化",
+                    angle="强调本地零封号风险",
+                    platforms=["x", "xiaohongshu"],
+                )
+                task_id = brief["task_id"]
+                self.assertTrue((tasks_dir / f"{task_id}.json").is_file())
+                self.assertIn("个人创作者如何低成本落地本地自动化", brief["prompt_md"])
+
+                fenced = """Here is your bundle:
+```json
+{
+  "x": {
+    "main_post": "Running local browser sessions keeps creator workflows predictable without fragile unofficial APIs.",
+    "card_headline": "Local Creator Workflows",
+    "card_metrics": [
+      {"label": "BAN RISK", "tag": "Safety", "value": "Low", "sub": "Real browser profile"}
+    ],
+    "reply_angle": "What manual step eats most of your week?"
+  },
+  "xiaohongshu": {
+    "format_id": "life_comic",
+    "title": "下班后省出半小时的整理小习惯",
+    "body": "以前每天下班还要整理半小时素材，昨晚试着用模板把流程顺了一遍，五分钟就收工喝奶茶去了。",
+    "hashtags": ["#普通人用AI", "#效率日常"],
+    "slide_outline": ["下班省出半小时", "别再用一套写法硬凑"]
+  }
+}
+```"""
+                imported = router.import_agent_result(task_id, fenced)
+                self.assertTrue(imported["compliance"]["all_passed"], imported["compliance"])
+            finally:
+                router.RUNTIME_DIR = orig_rt
+                router.TASKS_DIR = orig_tasks
+                state_db.DEFAULT_DB_PATH = orig_db
+
+
+class TestDemoServerHTTP(unittest.TestCase):
+    def setUp(self) -> None:
+        self._orig_demo = server.FORCE_DEMO_MODE
+        server.FORCE_DEMO_MODE = True
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.WorkbenchHandler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def tearDown(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        server.FORCE_DEMO_MODE = self._orig_demo
+
+    def _get(self, path: str) -> tuple[int, dict[str, str], bytes]:
+        with self.opener.open(f"http://127.0.0.1:{self.port}{path}", timeout=5) as resp:
+            return resp.status, dict(resp.headers), resp.read()
+
+    def test_demo_read_endpoints_and_write_lock(self) -> None:
+        st_ov, _, raw_ov = self._get("/api/overview")
+        self.assertEqual(st_ov, 200)
+        ov = json.loads(raw_ov.decode("utf-8"))
+        self.assertTrue(ov["demo_mode"])
+
+        st_cal, _, raw_cal = self._get("/api/calendar")
+        self.assertEqual(st_cal, 200)
+        cal = json.loads(raw_cal.decode("utf-8"))
+        self.assertGreaterEqual(len(cal["items"]), 3)
+
+        st_csv, headers_csv, raw_csv = self._get("/api/export/report?format=csv")
+        self.assertEqual(st_csv, 200)
+        self.assertIn("attachment", headers_csv.get("Content-Disposition", ""))
+        self.assertIn("Platform,Status,Format", raw_csv.decode("utf-8"))
+
+        for bad_url in ("/api/accounts/config", "/api/calendar/schedule"):
+            method = "PUT" if "accounts" in bad_url else "POST"
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}{bad_url}",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method=method,
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self.opener.open(req, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+            ctx.exception.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
