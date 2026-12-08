@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import threading
@@ -168,9 +169,11 @@ class TestRouterBriefAndImport(unittest.TestCase):
 
             orig_rt = router.RUNTIME_DIR
             orig_tasks = router.TASKS_DIR
+            orig_sdb_rt = state_db.RUNTIME_DIR
             orig_db = state_db.DEFAULT_DB_PATH
             router.RUNTIME_DIR = rt
             router.TASKS_DIR = tasks_dir
+            state_db.RUNTIME_DIR = rt
             state_db.DEFAULT_DB_PATH = db_path
             try:
                 brief = router.build_multiplatform_brief(
@@ -207,6 +210,7 @@ class TestRouterBriefAndImport(unittest.TestCase):
             finally:
                 router.RUNTIME_DIR = orig_rt
                 router.TASKS_DIR = orig_tasks
+                state_db.RUNTIME_DIR = orig_sdb_rt
                 state_db.DEFAULT_DB_PATH = orig_db
 
 
@@ -435,6 +439,35 @@ class TestMCPServer(unittest.TestCase):
         )
         comp_payload = json.loads(comp_res["result"]["content"][0]["text"])
         self.assertFalse(comp_payload["passed"])
+
+    def test_resources_and_stdio_framing(self) -> None:
+        res_list = mcp_server.handle_request({"jsonrpc": "2.0", "id": 10, "method": "resources/list"})
+        uris = [r["uri"] for r in res_list["result"]["resources"]]
+        self.assertIn("social-ops://policy/x", uris)
+        self.assertGreaterEqual(len(uris), 7)
+
+        res_read = mcp_server.handle_request(
+            {"jsonrpc": "2.0", "id": 11, "method": "resources/read", "params": {"uri": "social-ops://policy/x"}}
+        )
+        self.assertIn("readonly_draft", res_read["result"]["contents"][0]["text"])
+
+        def frame(obj: dict[str, object]) -> bytes:
+            raw = json.dumps(obj).encode("utf-8")
+            return f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw
+
+        stdin_bytes = frame({"jsonrpc": "2.0", "id": 1, "method": "initialize"}) + frame(
+            {"jsonrpc": "2.0", "id": 2, "method": "resources/list"}
+        )
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "core" / "agent_cli.py"), "mcp"],
+            input=stdin_bytes,
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
+        out = proc.stdout
+        self.assertIn(b"Content-Length:", out)
+        self.assertIn(b"social-ops://policy/x", out)
 
 
 class TestGuardrailsAutoFix(unittest.TestCase):

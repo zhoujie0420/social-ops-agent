@@ -62,7 +62,7 @@
       <div class="sidebar-footer">
         <div class="health-pill" id="sidebar-health">
           <span class="pulse-dot"></span>
-          <span>Offline Brain v1.0 就绪</span>
+          <span>Offline Brain v1.1 就绪</span>
         </div>
         <div class="mode-note">
           执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
@@ -306,6 +306,11 @@
                     </div>
                   </div>
                   <div id="x-skin-swatches" class="skin-swatches"></div>
+                  <div class="btn-row">
+                    <select id="x-preset-select" class="select-input" style="max-width:220px;"></select>
+                    <button id="btn-x-preset-apply" class="btn btn-ghost" type="button">套用预设</button>
+                    <button id="btn-x-preset-save" class="btn btn-ghost" type="button">💾 存为品牌预设</button>
+                  </div>
                   <div class="form-field">
                     <label>中文备忘 / 底部 Desk Note</label>
                     <input id="x-edit-note" class="text-input" type="text" placeholder="Balance sheets beat hype..." />
@@ -366,6 +371,11 @@
                     </div>
                   </div>
                   <div id="xhs-skin-swatches" class="skin-swatches"></div>
+                  <div class="btn-row">
+                    <select id="xhs-preset-select" class="select-input" style="max-width:220px;"></select>
+                    <button id="btn-xhs-preset-apply" class="btn btn-ghost" type="button">套用预设</button>
+                    <button id="btn-xhs-preset-save" class="btn btn-ghost" type="button">💾 存为品牌预设</button>
+                  </div>
                   <div class="form-field">
                     <label>笔记正文</label>
                     <textarea id="xhs-edit-body" class="textarea-input" rows="5"></textarea>

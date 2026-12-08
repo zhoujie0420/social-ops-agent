@@ -13,6 +13,7 @@ const state = {
   setupStatus: null,
   workspaces: null,
   templates: null,
+  presets: [],
   calendar: null,
   calMonth: new Date().toISOString().slice(0, 7),
   calPlat: "all",
@@ -1755,10 +1756,95 @@ document.getElementById("btn-sync").addEventListener("click", async () => {
   showToast("✅ 已从 runtime/ 同步最新数据到 state.db");
 });
 
+// Brand Style Presets
+function renderPresets() {
+  const all = state.presets || [];
+  const fillSelect = (id, plat) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const rows = all.filter((p) => p.platform === plat);
+    sel.innerHTML = rows.length
+      ? rows.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("")
+      : `<option value="">暂无保存预设</option>`;
+  };
+  fillSelect("x-preset-select", "x");
+  fillSelect("xhs-preset-select", "xiaohongshu");
+}
+
+document.getElementById("btn-x-preset-save")?.addEventListener("click", async () => {
+  const name = window.prompt("输入 X 品牌预设名称：", "Macro Editorial") || "";
+  if (!name.trim()) return;
+  try {
+    const res = await api("/api/presets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: name.trim(),
+        platform: "x",
+        config: {
+          card_style: document.getElementById("x-edit-style").value || "terminal_dark",
+          desk_note: document.getElementById("x-edit-note").value.trim(),
+        },
+      }),
+    });
+    state.presets = res.presets || [];
+    renderPresets();
+    showToast(`💾 已保存 X 预设：${name.trim()}`);
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-x-preset-apply")?.addEventListener("click", () => {
+  const name = document.getElementById("x-preset-select").value;
+  const hit = (state.presets || []).find((p) => p.platform === "x" && p.name === name);
+  if (!hit) return showToast("请先选择一个有效预设");
+  if (hit.config?.card_style) document.getElementById("x-edit-style").value = hit.config.card_style;
+  if (hit.config?.desk_note) document.getElementById("x-edit-note").value = hit.config.desk_note;
+  renderSkinSwatches();
+  refreshXLivePreview(false).catch(() => {});
+  showToast(`✅ 已套用 X 预设：${name}`);
+});
+
+document.getElementById("btn-xhs-preset-save")?.addEventListener("click", async () => {
+  const name = window.prompt("输入小红书品牌预设名称：", "生活感暗黑复盘") || "";
+  if (!name.trim()) return;
+  try {
+    const res = await api("/api/presets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: name.trim(),
+        platform: "xiaohongshu",
+        config: {
+          format_id: document.getElementById("xhs-edit-format").value || "life_comic",
+          hashtags: document.getElementById("xhs-edit-tags").value.trim(),
+        },
+      }),
+    });
+    state.presets = res.presets || [];
+    renderPresets();
+    showToast(`💾 已保存小红书预设：${name.trim()}`);
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-xhs-preset-apply")?.addEventListener("click", () => {
+  const name = document.getElementById("xhs-preset-select").value;
+  const hit = (state.presets || []).find((p) => p.platform === "xiaohongshu" && p.name === name);
+  if (!hit) return showToast("请先选择一个有效预设");
+  if (hit.config?.format_id) document.getElementById("xhs-edit-format").value = hit.config.format_id;
+  if (hit.config?.hashtags) document.getElementById("xhs-edit-tags").value = hit.config.hashtags;
+  renderSkinSwatches();
+  refreshXhsLivePreview(false).catch(() => {});
+  showToast(`✅ 已套用小红书预设：${name}`);
+});
+
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, tplData] = await Promise.all([
+  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, tplData, presetsData] = await Promise.all([
     api("/api/overview"),
     api("/api/drafts"),
     api("/api/hot-topics"),
@@ -1770,6 +1856,7 @@ async function loadAll() {
     api(`/api/calendar?${calQs.toString()}`),
     api("/api/workspaces"),
     api("/api/templates"),
+    api("/api/presets"),
   ]);
   state.overview = overview;
   state.drafts = drafts;
@@ -1781,11 +1868,13 @@ async function loadAll() {
   state.calendar = calData;
   state.workspaces = wsData;
   state.templates = tplData;
+  state.presets = presetsData.presets || [];
 
   renderWorkspaces();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();
+  renderPresets();
   renderCalendar();
   renderHotTopics();
   renderPolicyForm();

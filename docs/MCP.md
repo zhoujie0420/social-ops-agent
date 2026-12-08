@@ -15,6 +15,11 @@ By design, this MCP server exposes **ONLY offline planning, compliance, attribut
 - `social_ops_list_templates` — inspect all 13 visual template skins across X, Xiaohongshu, and Douyin
 - `social_ops_notify` — dry-run or push drafts to Feishu / WeWork / Telegram / DingTalk webhooks
 
+### Read-Only MCP Resources (`resources/list` & `resources/read`)
+- `social-ops://policy/{x,xiaohongshu,douyin}` — live compliance & cooldown rules
+- `social-ops://schema/{analytics,draft,policy}` — shared JSON Schema contracts
+- `social-ops://skill/social-ops` — full `SKILL.md` workflow instructions
+
 > **Important**: It intentionally **DOES NOT** expose headless platform auto-posting tools (to keep account ban risk at zero). Actual browser execution continues to use persistent local browser profiles (`ego-browser`) or official `douyin-open-cli`.
 
 ---

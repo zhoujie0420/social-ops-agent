@@ -113,6 +113,38 @@ TOOLS_SPEC: list[dict[str, Any]] = [
     },
 ]
 
+RESOURCES_SPEC: list[tuple[str, str, str, str, Path]] = [
+    ("social-ops://policy/x", "X (Twitter) Policy", "Read-only radar & draft guardrail policy", "application/json", REPO_ROOT / "platforms" / "x" / "policy.json"),
+    ("social-ops://policy/xiaohongshu", "Xiaohongshu Policy", "5-format rotation, cooldown & jargon ban policy", "application/json", REPO_ROOT / "platforms" / "xiaohongshu" / "policy.json"),
+    ("social-ops://policy/douyin", "Douyin Policy", "v3.0 video strategy, banned terms & required tags", "application/json", REPO_ROOT / "platforms" / "douyin" / "policy.json"),
+    ("social-ops://schema/analytics", "Analytics Schema", "Normalized cross-platform analytics JSON Schema", "application/json", REPO_ROOT / "core" / "schemas" / "analytics.schema.json"),
+    ("social-ops://schema/draft", "Content Draft Schema", "Unified platform draft JSON Schema", "application/json", REPO_ROOT / "core" / "schemas" / "content_draft.schema.json"),
+    ("social-ops://schema/policy", "Platform Policy Schema", "Guardrail policy configuration JSON Schema", "application/json", REPO_ROOT / "core" / "schemas" / "platform_policy.schema.json"),
+    ("social-ops://skill/social-ops", "Social Ops Skill", "Agent Skill workflow specification (SKILL.md)", "text/markdown", REPO_ROOT / "skills" / "social-ops" / "SKILL.md"),
+]
+
+
+def list_resources() -> list[dict[str, str]]:
+    return [
+        {"uri": uri, "name": name, "description": desc, "mimeType": mime}
+        for uri, name, desc, mime, _path in RESOURCES_SPEC
+    ]
+
+
+def read_resource(uri: str) -> dict[str, Any]:
+    for r_uri, _name, _desc, mime, path in RESOURCES_SPEC:
+        if r_uri == uri:
+            return {
+                "contents": [
+                    {
+                        "uri": r_uri,
+                        "mimeType": mime,
+                        "text": path.read_text(encoding="utf-8"),
+                    }
+                ]
+            }
+    raise KeyError(f"Unknown MCP resource URI: {uri}")
+
 
 def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     """Execute a safe offline MCP tool by name."""
@@ -185,7 +217,7 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
             "id": req_id,
             "result": {
                 "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {"tools": {}},
+                "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": SERVER_INFO,
             },
         }
@@ -195,6 +227,16 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
 
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS_SPEC}}
+
+    if method == "resources/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": list_resources()}}
+
+    if method == "resources/read":
+        uri = str(params.get("uri") or "")
+        try:
+            return {"jsonrpc": "2.0", "id": req_id, "result": read_resource(uri)}
+        except KeyError as exc:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": str(exc)}}
 
     if method == "tools/call":
         tool_name = str(params.get("name") or "")

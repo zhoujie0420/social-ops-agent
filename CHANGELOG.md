@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.1.0] - 2026-12-08
+- Fixed `TestRouterBriefAndImport` runtime isolation (`state_db.RUNTIME_DIR` monkeypatch) so unit tests never read live `runtime/` cooldown state.
+- Added safe read-only MCP resources (`resources/list` & `resources/read`) for policies, schemas, and `SKILL.md` in `core/mcp_server.py` + `docs/MCP.md`, backed by an end-to-end `Content-Length:` stdio framing subprocess test.
+- Surfaced Brand Style Presets (`POST /api/presets`, `GET /api/presets`) directly inside X and Xiaohongshu Studio UIs.
+
 ## [1.0.0] - 2026-12-08
 - Added `core.__version__ = "1.0.0"`, `python3 core/agent_cli.py version [--json]`, `GET /health`, and pure-stdlib Docker `HEALTHCHECK` in `Dockerfile`.
 - Added deterministic Guardrails Auto-Fix (`guardrails.auto_fix_content`, `POST /api/compliance/autofix`) + **「✨ 一键净化黑话/违规词」** button in Guardrails Lab.

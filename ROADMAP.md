@@ -10,7 +10,8 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v0.8**: Safe offline stdio MCP server (`core/mcp_server.py`), workspace backup ZIP/delete, Douyin beat editor + live duration gauge, `agent_cli.py maintain`, full OSS docs sync.
 - [x] **v0.9**: Instant live HTML card preview inside X & Xiaohongshu Studios (`POST /api/studio/preview-html`), Douyin TTS speed preset (`+15%`–`+35%`) & cover comparison toggle (`cover.compare`), plus multi-workspace Edge-TTS `.venv` fallback fix.
 - [x] **v1.0**: Docker `HEALTHCHECK` & `GET /health`, `core.__version__` + `agent_cli.py version`, deterministic Guardrails Auto-Fix (`guardrails.auto_fix_content` + `POST /api/compliance/autofix`), and workspace custom style presets (`workspace_templates.json`, `/api/presets`).
+- [x] **v1.1**: Router test isolation fix, MCP `resources/list` & `resources/read` for policies/schemas/`SKILL.md`, subprocess stdio framing verification, and Studio Brand Presets UI.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.1 — Brand Presets UI Selector & MCP Resource Endpoints**: Surface workspace presets directly inside Studio headers and add MCP `resources/list` for playbooks & schemas.
-- [ ] **v1.1 — Automated Release Check & CI Coverage Expansion**: Add MCP stdio subprocess framing test and Docker build verification in CI.
+- [ ] **v1.2 — Creator Studio Inline Preset & Compliance Fix Loop**: Allow applying saved Brand Presets & running one-click `auto_fix_content` directly inside `一鱼三吃创作台` results.
+- [ ] **v1.2 — Analytics Sparkline & Export Filtering**: Add 7-day trend comparison indicators in Overview and date-range query filtering on `/api/export/report`.
