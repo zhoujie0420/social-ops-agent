@@ -62,7 +62,7 @@
       <div class="sidebar-footer">
         <div class="health-pill" id="sidebar-health">
           <span class="pulse-dot"></span>
-          <span>Offline Brain v1.1 就绪</span>
+          <span>Offline Brain v1.2 就绪</span>
         </div>
         <div class="mode-note">
           执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
@@ -88,6 +88,14 @@
         <!-- VIEW 1: OVERVIEW -->
         <section id="view-overview" class="view-panel">
           <div class="kpi-grid" id="kpi-grid"></div>
+
+          <section class="card" style="margin-bottom: 18px;">
+            <div class="card-header">
+              <h2>14 天互动趋势</h2>
+              <span class="badge badge-info" id="trend-delta-badge">--</span>
+            </div>
+            <div id="trend-svg-wrap" class="trend-wrap"></div>
+          </section>
 
           <div class="grid-2-1">
             <div class="card">
@@ -214,6 +222,7 @@
                 <p class="card-sub" id="cr-results-meta"></p>
               </div>
               <div class="btn-row">
+                <button id="btn-cr-autofix" class="btn btn-secondary">✨ 一键合规净化三端</button>
                 <button id="btn-cr-dispatch-render" class="btn btn-primary">🎨 一键导入并自动出图/出片</button>
                 <button id="btn-cr-dispatch-all" class="btn btn-secondary">🚀 仅导入三平台工坊</button>
                 <button id="btn-cr-apply-x" class="btn btn-secondary">📝 仅写 X 草稿</button>
@@ -530,6 +539,7 @@
                   <button class="pill" data-plat="x">X</button>
                 </div>
                 <button id="btn-cal-toggle-add" class="btn btn-primary">＋ 新增排期</button>
+                <label class="checkbox-inline"><input id="cal-export-month-only" type="checkbox" checked /> 仅导出本月</label>
                 <a id="btn-export-md" class="btn btn-secondary" href="/api/export/report?format=md" download>⬇ 导出 Markdown 周报</a>
                 <a id="btn-export-csv" class="btn btn-secondary" href="/api/export/report?format=csv" download>⬇ 导出 CSV 表格</a>
               </div>

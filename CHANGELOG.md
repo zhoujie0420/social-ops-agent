@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.2.0] - 2026-12-09
+- Added 14-day engagement trend aggregation (`state_db.get_trend_series`) and an interactive SVG Trend Sparkline card in Overview with 7-day WoW delta badge.
+- Added date-range filtering (`start` / `end`) to `state_db.list_calendar_items`, `state_db.export_report`, `GET /api/export/report`, plus a `仅导出本月` toggle in the Content Calendar view.
+- Added Creator Studio one-click multi-platform compliance sanitization (`router.autofix_task_bundle`, `POST /api/router/autofix-task`, and **「✨ 一键合规净化三端」** button).
+
 ## [1.1.0] - 2026-12-08
 - Fixed `TestRouterBriefAndImport` runtime isolation (`state_db.RUNTIME_DIR` monkeypatch) so unit tests never read live `runtime/` cooldown state.
 - Added safe read-only MCP resources (`resources/list` & `resources/read`) for policies, schemas, and `SKILL.md` in `core/mcp_server.py` + `docs/MCP.md`, backed by an end-to-end `Content-Length:` stdio framing subprocess test.

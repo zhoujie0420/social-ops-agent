@@ -129,6 +129,22 @@ class TestStateDbCalendarAndExport(unittest.TestCase):
             self.assertIn("text/csv", ctype_csv)
             self.assertTrue(csv_body.startswith("\ufeffDate,Platform,Status,Format,Title"))
 
+            _, _, scoped_md = state_db.export_report(
+                fmt="md", start_date="2026-12-01", end_date="2026-12-31", db_path=db_path
+            )
+            self.assertIn("2026-12-01 to 2026-12-31", scoped_md)
+            self.assertIn("周末用AI整理一周账单的真实体验", scoped_md)
+
+            _, _, empty_csv = state_db.export_report(
+                fmt="csv", start_date="2027-01-01", end_date="2027-01-31", db_path=db_path
+            )
+            self.assertEqual(len(empty_csv.strip().splitlines()), 1)
+
+            trend = state_db.get_trend_series(days=14, db_path=db_path)
+            self.assertEqual(trend["days"], 14)
+            self.assertEqual(len(trend["series"]), 14)
+            self.assertGreaterEqual(trend["recent_7d_views"], 0)
+
             deleted = state_db.delete_content_item(sched["id"], db_path=db_path)
             self.assertTrue(deleted)
             self.assertEqual(state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path), [])
@@ -207,6 +223,36 @@ class TestRouterBriefAndImport(unittest.TestCase):
 ```"""
                 imported = router.import_agent_result(task_id, fenced)
                 self.assertTrue(imported["compliance"]["all_passed"], imported["compliance"])
+
+                dirty_bundle = json.dumps(
+                    {
+                        "x": {
+                            "main_post": "Real yields stay sticky #Macro https://example.com",
+                            "card_headline": "Yields",
+                            "card_metrics": [],
+                            "reply_angle": "What next?",
+                        },
+                        "xiaohongshu": {
+                            "format_id": "life_comic",
+                            "title": "我把出片写成Skill！！",
+                            "body": "本质上来说真的很省心！！",
+                            "hashtags": ["#普通人用AI"],
+                            "slide_outline": ["第一步"],
+                        },
+                        "douyin": {
+                            "title": "普通人实测AI 去小红书",
+                            "narration_script": "三十秒搞定日常剪辑，一起试试看。",
+                            "beats": [{"heading": "开场", "narration": "三十秒搞定"}],
+                        },
+                    },
+                    ensure_ascii=False,
+                )
+                dirty_imported = router.import_agent_result(task_id, dirty_bundle)
+                self.assertFalse(dirty_imported["compliance"]["all_passed"])
+
+                fixed = router.autofix_task_bundle(task_id)
+                self.assertIn("xiaohongshu", fixed.get("autofix_changes", {}))
+                self.assertTrue(fixed["compliance"]["all_passed"], fixed["compliance"])
             finally:
                 router.RUNTIME_DIR = orig_rt
                 router.TASKS_DIR = orig_tasks
@@ -258,6 +304,8 @@ class TestDemoServerHTTP(unittest.TestCase):
         self.assertEqual(st_ov, 200)
         ov = json.loads(raw_ov.decode("utf-8"))
         self.assertTrue(ov["demo_mode"])
+        self.assertEqual(ov["trend"]["days"], 14)
+        self.assertEqual(len(ov["trend"]["series"]), 14)
 
         st_cal, _, raw_cal = self._get("/api/calendar")
         self.assertEqual(st_cal, 200)
@@ -268,6 +316,10 @@ class TestDemoServerHTTP(unittest.TestCase):
         self.assertEqual(st_csv, 200)
         self.assertIn("attachment", headers_csv.get("Content-Disposition", ""))
         self.assertIn("Platform,Status,Format", raw_csv.decode("utf-8"))
+
+        st_csv_f, _, raw_csv_f = self._get("/api/export/report?format=csv&start=2099-01-01&end=2099-01-31")
+        self.assertEqual(st_csv_f, 200)
+        self.assertEqual(len(raw_csv_f.decode("utf-8").strip().splitlines()), 1)
 
         st_ws, _, raw_ws = self._get("/api/workspaces")
         self.assertEqual(st_ws, 200)
@@ -309,7 +361,7 @@ class TestDemoServerHTTP(unittest.TestCase):
                     self.assertEqual(len(body_p["slides_html"]), 2)
                     self.assertIn("对比测试", body_p["slides_html"][0])
 
-        for bad_url in ("/api/accounts/config", "/api/calendar/schedule"):
+        for bad_url in ("/api/accounts/config", "/api/calendar/schedule", "/api/router/autofix-task"):
             method = "PUT" if "accounts" in bad_url else "POST"
             req = urllib.request.Request(
                 f"http://127.0.0.1:{self.port}{bad_url}",

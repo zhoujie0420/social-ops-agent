@@ -16,7 +16,7 @@ import sys
 import threading
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -202,6 +202,16 @@ def _demo_overview_payload() -> dict[str, Any]:
             {"platform": "x", "external_id": "demo_x03", "title": "Why browser-first agent workflows beat brittle unofficial APIs", "format_id": "main_post", "status": "draft", "published_at": "2026-12-07", "views": 740, "likes": 24, "comments": 5, "saves": 17, "shares": 8},
         ],
         "policies": {p: {"write_mode": policies[p].get("write_mode", "")} for p in ALLOWED_PLATFORMS},
+        "trend": {
+            "days": 14,
+            "series": [
+                {"date": (datetime.now() - timedelta(days=13 - i)).strftime("%Y-%m-%d"), "items": 1 if i % 2 == 0 else 2, "views": v, "likes": max(4, v // 32)}
+                for i, v in enumerate([420, 580, 510, 790, 940, 860, 1120, 980, 1340, 1210, 1680, 1520, 1950, 2180])
+            ],
+            "recent_7d_views": 10860,
+            "prev_7d_views": 5220,
+            "delta_pct": 108.0,
+        },
         "doctor": {
             "state_db": True,
             "douyin_venv": True,
@@ -601,6 +611,7 @@ def _get_overview_payload() -> dict[str, Any]:
         "attribution": attr,
         "top_items": top_items,
         "policies": {p: {"write_mode": policies[p].get("write_mode", "")} for p in ALLOWED_PLATFORMS},
+        "trend": state_db.get_trend_series(days=14),
         "doctor": doctor_status,
     }
 
@@ -996,6 +1007,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         elif path == "/api/export/report":
             fmt = (qs.get("format") or ["md"])[0].strip().lower()
             plat = (qs.get("platform") or [""])[0].strip().lower() or None
+            start_dt = (qs.get("start") or [""])[0].strip() or None
+            end_dt = (qs.get("end") or [""])[0].strip() or None
             if FORCE_DEMO_MODE:
                 demo_cal = _demo_calendar_payload(month=None, platform=plat)
                 demo_ov = _demo_overview_payload()
@@ -1004,11 +1017,18 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     platform=plat,
                     override_items=demo_cal["items"],
                     override_attr=demo_ov["attribution"],
+                    start_date=start_dt,
+                    end_date=end_dt,
                 )
             else:
                 if not state_db.DEFAULT_DB_PATH.exists():
                     state_db.ingest_all()
-                fname, ctype, body_text = state_db.export_report(fmt=fmt, platform=plat)
+                fname, ctype, body_text = state_db.export_report(
+                    fmt=fmt,
+                    platform=plat,
+                    start_date=start_dt,
+                    end_date=end_dt,
+                )
             self._send_download(fname, ctype, body_text)
         elif path == "/api/hot-topics":
             if FORCE_DEMO_MODE:
@@ -1237,6 +1257,19 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                         rendered["douyin_episode"] = ep_id
                     res["rendered"] = rendered
                 self._send_json(200, res)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/router/autofix-task":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            task_id = str(body.get("task_id") or "").strip()
+            try:
+                task = router.autofix_task_bundle(task_id)
+                self._send_json(200, task)
             except FileNotFoundError as exc:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:

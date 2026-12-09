@@ -410,6 +410,58 @@ def import_agent_result(task_id: str, raw_json: str | dict[str, Any]) -> dict[st
     return task
 
 
+def autofix_task_bundle(task_id: str) -> dict[str, Any]:
+    """Run deterministic guardrails.auto_fix_content across every platform inside a Creator task bundle."""
+    task_file = TASKS_DIR / f"{task_id}.json"
+    if not task_file.exists():
+        raise FileNotFoundError(f"Task not found: {task_id}")
+    task = json.loads(task_file.read_text(encoding="utf-8"))
+    bundle = task.get("bundle")
+    if not isinstance(bundle, dict):
+        raise ValueError("Task has no generated bundle to fix.")
+
+    all_changes: dict[str, list[str]] = {}
+
+    if isinstance(bundle.get("x"), dict):
+        xd = bundle["x"]
+        res_x = guardrails.auto_fix_content(platform="x", body=str(xd.get("main_post") or ""), is_reply=False)
+        xd["main_post"] = res_x["body"]
+        if res_x["changes"]:
+            all_changes["x"] = res_x["changes"]
+
+    if isinstance(bundle.get("xiaohongshu"), dict):
+        xh = bundle["xiaohongshu"]
+        res_xhs = guardrails.auto_fix_content(
+            platform="xiaohongshu",
+            title=str(xh.get("title") or ""),
+            body=str(xh.get("body") or ""),
+            format_id=str(xh.get("format_id") or ""),
+        )
+        xh["title"] = res_xhs["title"]
+        xh["body"] = res_xhs["body"]
+        if res_xhs["changes"]:
+            all_changes["xiaohongshu"] = res_xhs["changes"]
+
+    if isinstance(bundle.get("douyin"), dict):
+        dy = bundle["douyin"]
+        pub_title = str(dy.get("title") or (dy.get("publish") or {}).get("title") or "")
+        beats = dy.get("beats") if isinstance(dy.get("beats"), list) else []
+        narrations = "\n".join(str(b.get("narration") or "") for b in beats if isinstance(b, dict))
+        res_dy = guardrails.auto_fix_content(platform="douyin", title=pub_title, body=narrations)
+        dy["title"] = res_dy["title"]
+        if isinstance(dy.get("publish"), dict):
+            dy["publish"]["title"] = res_dy["title"]
+        if res_dy["changes"]:
+            all_changes["douyin"] = res_dy["changes"]
+
+    task["bundle"] = bundle
+    task["compliance"] = validate_bundle(bundle)
+    task["autofix_changes"] = all_changes
+    task["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    task_file.write_text(json.dumps(task, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return task
+
+
 def _call_chat_completions(cfg: dict[str, Any], messages: list[dict[str, str]]) -> str:
     base = cfg["base_url"].rstrip("/")
     url = f"{base}/chat/completions"

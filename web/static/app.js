@@ -124,6 +124,7 @@ function renderOverview() {
     </div>
   `;
 
+  renderTrendChart();
   renderAttributionChart();
 
   const cd = d.attribution?.active_cooldowns?.xiaohongshu || {};
@@ -172,6 +173,71 @@ function renderOverview() {
         </tr>
       `).join("")
     : `<tr><td colspan="7" class="text-muted">暂无数据，点击右上角「同步三平台数据」。</td></tr>`;
+}
+
+function renderTrendChart() {
+  const tr = state.overview?.trend || {};
+  const series = tr.series || [];
+  const badge = document.getElementById("trend-delta-badge");
+  const wrap = document.getElementById("trend-svg-wrap");
+  if (!badge || !wrap) return;
+
+  if (tr.delta_pct !== null && tr.delta_pct !== undefined) {
+    const sign = tr.delta_pct >= 0 ? "+" : "";
+    badge.textContent = `近7天环比 ${sign}${tr.delta_pct}%`;
+    badge.className = `badge ${tr.delta_pct >= 0 ? "badge-ok" : "badge-warn"}`;
+  } else {
+    badge.textContent = `近7天 ${tr.recent_7d_views ?? 0} 浏览`;
+    badge.className = "badge badge-info";
+  }
+
+  if (!series.length) {
+    wrap.innerHTML = `<div class="empty-state">暂无近 14 天互动数据</div>`;
+    return;
+  }
+
+  const w = 640;
+  const h = 112;
+  const padX = 10;
+  const padY = 12;
+  const maxViews = Math.max(1, ...series.map((p) => Number(p.views) || 0));
+  const stepX = series.length > 1 ? (w - padX * 2) / (series.length - 1) : 0;
+
+  const pts = series.map((p, idx) => {
+    const val = Number(p.views) || 0;
+    const x = Math.round((padX + idx * stepX) * 10) / 10;
+    const y = Math.round((h - padY - (val / maxViews) * (h - padY * 2)) * 10) / 10;
+    return { x, y, ...p };
+  });
+
+  const linePoints = pts.map((p) => `${p.x},${p.y}`).join(" ");
+  const areaPath = `M ${pts[0].x},${h - padY} L ${pts.map((p) => `${p.x},${p.y}`).join(" L ")} L ${pts[pts.length - 1].x},${h - padY} Z`;
+  const circles = pts.map((p) => `
+    <circle cx="${p.x}" cy="${p.y}" r="3.2" fill="var(--primary)">
+      <title>${esc(p.date)} | 浏览 ${p.views} · 赞 ${p.likes} · 条数 ${p.items}</title>
+    </circle>
+  `).join("");
+
+  const peakViews = Math.max(...series.map((p) => Number(p.views) || 0));
+  const totalViews = series.reduce((acc, p) => acc + (Number(p.views) || 0), 0);
+  wrap.innerHTML = `
+    <svg class="trend-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="14天互动趋势">
+      <defs>
+        <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.34" />
+          <stop offset="100%" stop-color="var(--primary)" stop-opacity="0.02" />
+        </linearGradient>
+      </defs>
+      <path d="${areaPath}" fill="url(#trendGrad)" />
+      <polyline fill="none" stroke="var(--primary)" stroke-width="2.2" points="${linePoints}" />
+      ${circles}
+    </svg>
+    <div class="trend-axis">
+      <span>${esc(series[0].date)}</span>
+      <span>14天累计 ${totalViews} 浏览 · 单日峰值 ${peakViews}</span>
+      <span>${esc(series[series.length - 1].date)}</span>
+    </div>
+  `;
 }
 
 function renderAttributionChart() {
@@ -1401,6 +1467,22 @@ document.getElementById("btn-cr-import").addEventListener("click", async () => {
   }
 });
 
+document.getElementById("btn-cr-autofix")?.addEventListener("click", async () => {
+  const taskId = state.currentTask?.task_id;
+  if (!taskId) return showToast("请先创建或导入生成任务");
+  try {
+    const res = await api("/api/router/autofix-task", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: taskId }),
+    });
+    renderCreatorTask(res.task || res);
+    showToast(res.compliance?.all_passed ? "✨ 已自动净化三端文案，合规全部通过" : "✨ 已净化敏感词，请复核剩余长度或规则提示");
+  } catch (err) {
+    showToast(`净化失败：${err.message}`);
+  }
+});
+
 document.getElementById("btn-cr-dispatch-render").addEventListener("click", async () => {
   if (!state.currentTask?.task_id) return;
   const btn = document.getElementById("btn-cr-dispatch-render");
@@ -1503,9 +1585,15 @@ function renderCalendar() {
   const items = data.items || [];
   document.getElementById("cal-month-label").textContent = state.calMonth;
 
+  const [yr, mo] = state.calMonth.split("-").map(Number);
+  const daysInMonth = new Date(yr, mo, 0).getDate();
   const platSuffix = state.calPlat !== "all" ? `&platform=${encodeURIComponent(state.calPlat)}` : "";
-  document.getElementById("btn-export-md").href = `/api/export/report?format=md${platSuffix}`;
-  document.getElementById("btn-export-csv").href = `/api/export/report?format=csv${platSuffix}`;
+  const monthOnlyEl = document.getElementById("cal-export-month-only");
+  const dateSuffix = monthOnlyEl && monthOnlyEl.checked
+    ? `&start=${state.calMonth}-01&end=${state.calMonth}-${String(daysInMonth).padStart(2, "0")}`
+    : "";
+  document.getElementById("btn-export-md").href = `/api/export/report?format=md${platSuffix}${dateSuffix}`;
+  document.getElementById("btn-export-csv").href = `/api/export/report?format=csv${platSuffix}${dateSuffix}`;
 
   const byDate = {};
   items.forEach((it) => {
@@ -1515,10 +1603,8 @@ function renderCalendar() {
     byDate[dk].push(it);
   });
 
-  const [yr, mo] = state.calMonth.split("-").map(Number);
   const first = new Date(yr, mo - 1, 1);
   const lead = (first.getDay() + 6) % 7;
-  const daysInMonth = new Date(yr, mo, 0).getDate();
   const totalCells = Math.ceil((lead + daysInMonth) / 7) * 7;
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -1568,6 +1654,7 @@ function renderCalendar() {
 
 document.getElementById("btn-cal-prev").addEventListener("click", () => shiftCalMonth(-1));
 document.getElementById("btn-cal-next").addEventListener("click", () => shiftCalMonth(1));
+document.getElementById("cal-export-month-only")?.addEventListener("change", () => renderCalendar());
 document.getElementById("cal-filter-pills").addEventListener("click", (e) => {
   const pill = e.target.closest(".pill");
   if (!pill) return;

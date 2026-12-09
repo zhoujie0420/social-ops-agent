@@ -563,6 +563,8 @@ def list_calendar_items(
     month: str | None = None,
     platform: str | None = None,
     db_path: Path | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """List scheduled, draft, and published content items ordered by date_key DESC."""
     conn = _connect(db_path)
@@ -596,11 +598,44 @@ def list_calendar_items(
         dk = _extract_date_key(item.get("published_at"), item.get("updated_at"))
         if month and not dk.startswith(month):
             continue
+        if start_date and (not dk or dk < start_date):
+            continue
+        if end_date and (not dk or dk > end_date):
+            continue
         item["date_key"] = dk
         items.append(item)
 
     items.sort(key=lambda x: (x.get("date_key") or "", int(x.get("id") or 0)), reverse=True)
     return items
+
+
+def get_trend_series(days: int = 14, db_path: Path | None = None) -> dict[str, Any]:
+    """Aggregate daily views, likes, and published item counts over the last N days."""
+    clean_days = max(2, min(int(days or 14), 60))
+    today = datetime.now().astimezone().date()
+    day_keys = [(today - timedelta(days=offset)).strftime("%Y-%m-%d") for offset in range(clean_days - 1, -1, -1)]
+    buckets: dict[str, dict[str, Any]] = {
+        dk: {"date": dk, "items": 0, "views": 0, "likes": 0} for dk in day_keys
+    }
+
+    for it in list_calendar_items(db_path=db_path, start_date=day_keys[0], end_date=day_keys[-1]):
+        dk = it.get("date_key") or ""
+        if dk in buckets:
+            buckets[dk]["items"] += 1
+            buckets[dk]["views"] += int(it.get("views") or 0)
+            buckets[dk]["likes"] += int(it.get("likes") or 0)
+
+    series = [buckets[dk] for dk in day_keys]
+    recent_7 = sum(p["views"] for p in series[-7:])
+    prev_7 = sum(p["views"] for p in series[-14:-7]) if len(series) >= 14 else 0
+    delta_pct = round(((recent_7 - prev_7) / prev_7) * 100.0, 1) if prev_7 > 0 else None
+    return {
+        "days": clean_days,
+        "series": series,
+        "recent_7d_views": recent_7,
+        "prev_7d_views": prev_7,
+        "delta_pct": delta_pct,
+    }
 
 
 def schedule_content_item(
@@ -695,10 +730,22 @@ def export_report(
     db_path: Path | None = None,
     override_items: list[dict[str, Any]] | None = None,
     override_attr: dict[str, Any] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> tuple[str, str, str]:
     """Generate a downloadable Markdown or CSV analytics & content calendar report."""
     clean_fmt = (fmt or "md").strip().lower()
-    items = override_items if override_items is not None else list_calendar_items(platform=platform, db_path=db_path)
+    if override_items is not None:
+        items = []
+        for it in override_items:
+            dk = it.get("date_key") or _extract_date_key(it.get("published_at"), it.get("updated_at"))
+            if start_date and (not dk or dk < start_date):
+                continue
+            if end_date and (not dk or dk > end_date):
+                continue
+            items.append(it)
+    else:
+        items = list_calendar_items(platform=platform, db_path=db_path, start_date=start_date, end_date=end_date)
     attr = override_attr if override_attr is not None else get_attribution(platform=platform, db_path=db_path)
 
     if clean_fmt == "csv":
@@ -738,11 +785,12 @@ def export_report(
         st["likes"] += int(it.get("likes") or 0)
         st["saves"] += int(it.get("saves") or 0)
 
+    range_label = f"{start_date or '...'} to {end_date or '...'}" if (start_date or end_date) else "all dates"
     lines = [
         "# Social Ops Agent · Multi-Platform Content & Attribution Report",
         "",
         f"- Generated: `{generated_at}`",
-        f"- Scope: `{platform or 'all platforms'}`",
+        f"- Scope: `{platform or 'all platforms'}` · Range: `{range_label}`",
         f"- Total Tracked Items: `{len(items)}`",
         "",
         "## 1. Platform Totals",
