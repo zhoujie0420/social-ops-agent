@@ -462,6 +462,57 @@ def autofix_task_bundle(task_id: str) -> dict[str, Any]:
     return task
 
 
+def apply_presets_to_task(task_id: str, x_preset: str = "", xhs_preset: str = "") -> dict[str, Any]:
+    """Bind saved workspace Brand Style Presets onto a Creator task bundle."""
+    from core import workspaces  # noqa: WPS433
+
+    task_file = TASKS_DIR / f"{task_id}.json"
+    if not task_file.exists():
+        raise FileNotFoundError(f"Task not found: {task_id}")
+    task = json.loads(task_file.read_text(encoding="utf-8"))
+    bundle = task.get("bundle")
+    if not isinstance(bundle, dict):
+        raise ValueError("Task has no generated bundle yet. Generate or import JSON first.")
+
+    presets = workspaces.list_presets()
+    applied: dict[str, str] = {}
+
+    if (x_preset or "").strip() and isinstance(bundle.get("x"), dict):
+        hit = next((p for p in presets if p.get("platform") == "x" and p.get("name") == x_preset.strip()), None)
+        if not hit:
+            raise ValueError(f"X preset not found: {x_preset}")
+        cfg = hit.get("config") or {}
+        if cfg.get("card_style"):
+            bundle["x"]["card_style"] = str(cfg["card_style"]).strip()
+        if cfg.get("desk_note"):
+            bundle["x"]["desk_note"] = str(cfg["desk_note"]).strip()
+        applied["x"] = str(hit["name"])
+
+    if (xhs_preset or "").strip() and isinstance(bundle.get("xiaohongshu"), dict):
+        hit = next(
+            (p for p in presets if p.get("platform") == "xiaohongshu" and p.get("name") == xhs_preset.strip()), None
+        )
+        if not hit:
+            raise ValueError(f"Xiaohongshu preset not found: {xhs_preset}")
+        cfg = hit.get("config") or {}
+        if cfg.get("format_id"):
+            bundle["xiaohongshu"]["format_id"] = str(cfg["format_id"]).strip()
+        if cfg.get("hashtags"):
+            raw_tags = cfg["hashtags"]
+            if isinstance(raw_tags, list):
+                bundle["xiaohongshu"]["hashtags"] = [str(t).strip() for t in raw_tags if str(t).strip()]
+            elif isinstance(raw_tags, str):
+                bundle["xiaohongshu"]["hashtags"] = [t.strip() for t in re.split(r"[\s,;]+", raw_tags) if t.strip()]
+        applied["xiaohongshu"] = str(hit["name"])
+
+    task["bundle"] = bundle
+    task["applied_presets"] = {**(task.get("applied_presets") or {}), **applied}
+    task["compliance"] = validate_bundle(bundle)
+    task["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    task_file.write_text(json.dumps(task, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return task
+
+
 def _call_chat_completions(cfg: dict[str, Any], messages: list[dict[str, str]]) -> str:
     base = cfg["base_url"].rstrip("/")
     url = f"{base}/chat/completions"
@@ -643,12 +694,15 @@ def save_x_draft_files(draft: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "draft": clean, "drafts_md": md}
 
 
-def dispatch_task_to_studios(task_id: str) -> dict[str, Any]:
+def dispatch_task_to_studios(task_id: str, x_preset: str = "", xhs_preset: str = "") -> dict[str, Any]:
     """Dispatch all 3 generated platform sections of a Creator task into live Studio draft stores."""
-    task_file = TASKS_DIR / f"{task_id}.json"
-    if not task_file.exists():
-        raise FileNotFoundError(f"Task not found: {task_id}")
-    task = json.loads(task_file.read_text(encoding="utf-8"))
+    if (x_preset or "").strip() or (xhs_preset or "").strip():
+        task = apply_presets_to_task(task_id, x_preset=x_preset, xhs_preset=xhs_preset)
+    else:
+        task_file = TASKS_DIR / f"{task_id}.json"
+        if not task_file.exists():
+            raise FileNotFoundError(f"Task not found: {task_id}")
+        task = json.loads(task_file.read_text(encoding="utf-8"))
     bundle = task.get("bundle")
     if not isinstance(bundle, dict):
         raise ValueError("Task has no generated bundle yet. Generate or import JSON first.")
@@ -662,7 +716,8 @@ def dispatch_task_to_studios(task_id: str) -> dict[str, Any]:
                 "main_post": xd.get("main_post", ""),
                 "cn_note": f"来源选题：{task.get('topic', '')}",
                 "card_headline": xd.get("card_headline", task.get("topic", "")),
-                "desk_note": xd.get("reply_angle", ""),
+                "card_style": xd.get("card_style") or "terminal_dark",
+                "desk_note": xd.get("desk_note") or xd.get("reply_angle", ""),
                 "card_metrics": xd.get("card_metrics") or [],
                 "reply_targets": [
                     {"handle": "@peer", "url": "", "note": "同行切入角度", "reply": xd.get("reply_angle", "")}
@@ -744,3 +799,50 @@ def dispatch_task_to_studios(task_id: str) -> dict[str, Any]:
         dispatched["douyin_episode"] = ep_id
 
     return {"ok": True, "task_id": task_id, "dispatched": dispatched}
+
+
+def schedule_task_to_calendar(
+    task_id: str,
+    scheduled_date: str,
+    platforms: list[str] | None = None,
+) -> dict[str, Any]:
+    """Batch-create scheduled content calendar entries from a Creator task bundle."""
+    task_file = TASKS_DIR / f"{task_id}.json"
+    if not task_file.exists():
+        raise FileNotFoundError(f"Task not found: {task_id}")
+    task = json.loads(task_file.read_text(encoding="utf-8"))
+    bundle = task.get("bundle")
+    if not isinstance(bundle, dict):
+        raise ValueError("Task has no generated bundle yet. Generate or import JSON first.")
+
+    target_plats = [p.strip().lower() for p in (platforms or ["x", "xiaohongshu", "douyin"]) if p.strip().lower() in ("x", "xiaohongshu", "douyin")]
+    if not target_plats:
+        raise ValueError("Select at least one valid platform.")
+
+    created: list[dict[str, Any]] = []
+    topic_fallback = str(task.get("topic") or task_id)
+    for plat in target_plats:
+        section = bundle.get(plat)
+        if not isinstance(section, dict):
+            continue
+        if plat == "x":
+            title = str(section.get("card_headline") or section.get("main_post") or topic_fallback).splitlines()[0][:80]
+            fmt = str(section.get("card_style") or "main_post")
+        elif plat == "xiaohongshu":
+            title = str(section.get("title") or topic_fallback)[:80]
+            fmt = str(section.get("format_id") or "life_comic")
+        else:
+            title = str(section.get("title") or (section.get("publish") or {}).get("title") or topic_fallback)[:80]
+            fmt = "v3_short_video"
+        item = state_db.schedule_content_item(
+            platform=plat,
+            title=title,
+            scheduled_date=scheduled_date,
+            format_id=fmt,
+            notes=f"source:{task_id}",
+        )
+        created.append(item)
+
+    if not created:
+        raise ValueError("None of the selected platforms have generated content in this task.")
+    return {"ok": True, "task_id": task_id, "scheduled_date": scheduled_date, "created": created}

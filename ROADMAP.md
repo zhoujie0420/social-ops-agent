@@ -13,7 +13,8 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.1**: Router test isolation fix, MCP `resources/list` & `resources/read` for policies/schemas/`SKILL.md`, subprocess stdio framing verification, and Studio Brand Presets UI.
 - [x] **v1.2**: 14-day engagement trend sparkline (`get_trend_series`), date-range filtering on `/api/export/report` + Calendar `仅导出本月` toggle, and Creator Studio one-click 3-platform compliance autofix (`router.autofix_task_bundle` + `POST /api/router/autofix-task`).
 - [x] **v1.2.1**: Commercial industry demo profiles (`default`, `crossborder`, `mcn`) via `--demo-profile` & live UI switcher (`POST /api/demo/profile`), plus B2B [docs/CLIENT_DEMO_PLAYBOOK.md](docs/CLIENT_DEMO_PLAYBOOK.md).
+- [x] **v1.3**: Creator Studio inline Brand Preset binding (`router.apply_presets_to_task`, `POST /api/router/apply-presets`), `card_style` dispatch preservation, and batch Creator-to-Calendar scheduling (`router.schedule_task_to_calendar`, `POST /api/router/schedule-task`).
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.3 — Creator Studio Inline Brand Preset Binding**: Allow selecting and applying saved Brand Presets directly inside `一鱼三吃创作台` before dispatching to X and Xiaohongshu Studios.
-- [ ] **v1.3 — Batch Calendar Scheduling & Multi-Account Readiness Check**: Add batch import/scheduling from Creator tasks and pre-publish account readiness diagnostics in `doctor`.
+- [ ] **v1.4 — Multi-Account Pre-Publish Readiness Diagnostics**: Validate local browser profile & platform login readiness hints cleanly in `doctor` and Setup UI.
+- [ ] **v1.4 — Notification Delivery History Log**: Record masked push receipts (`feishu` / `wework` / `telegram` / `dingtalk`) in `state_db` with an audit timeline in Settings.

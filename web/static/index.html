@@ -62,7 +62,7 @@
       <div class="sidebar-footer">
         <div class="health-pill" id="sidebar-health">
           <span class="pulse-dot"></span>
-          <span>Offline Brain v1.2 就绪</span>
+          <span>Offline Brain v1.3 就绪</span>
         </div>
         <div class="mode-note">
           执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
@@ -229,6 +229,13 @@
                 <button id="btn-cr-apply-x" class="btn btn-secondary">📝 仅写 X 草稿</button>
                 <button id="btn-cr-push" class="btn btn-secondary">📲 整包推送飞书</button>
               </div>
+            </div>
+            <div class="cr-toolbar">
+              <label class="cr-tool-item">X 预设 <select id="cr-x-preset" class="select-input"></select></label>
+              <label class="cr-tool-item">小红书预设 <select id="cr-xhs-preset" class="select-input"></select></label>
+              <button id="btn-cr-apply-presets" class="btn btn-secondary">🎨 套用品牌预设</button>
+              <label class="cr-tool-item">排期日期 <input id="cr-schedule-date" type="date" class="text-input" /></label>
+              <button id="btn-cr-schedule-all" class="btn btn-secondary">📅 一键加入排期日历</button>
             </div>
             <div id="cr-results-grid" class="creator-grid"></div>
           </div>

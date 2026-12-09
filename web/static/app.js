@@ -1495,6 +1495,43 @@ document.getElementById("btn-cr-autofix")?.addEventListener("click", async () =>
   }
 });
 
+document.getElementById("btn-cr-apply-presets")?.addEventListener("click", async () => {
+  const taskId = state.currentTask?.task_id;
+  if (!taskId) return showToast("请先创建或导入生成任务");
+  const xPreset = document.getElementById("cr-x-preset")?.value || "";
+  const xhsPreset = document.getElementById("cr-xhs-preset")?.value || "";
+  if (!xPreset && !xhsPreset) return showToast("请先至少选择一个 X 或小红书品牌预设");
+  try {
+    const task = await api("/api/router/apply-presets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: taskId, x_preset: xPreset, xhs_preset: xhsPreset }),
+    });
+    renderCreatorTask(task);
+    showToast("🎨 已将品牌预设绑定到当前三端文案");
+  } catch (err) {
+    showToast(`套用预设失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-cr-schedule-all")?.addEventListener("click", async () => {
+  const taskId = state.currentTask?.task_id;
+  if (!taskId) return showToast("请先创建或导入生成任务");
+  const schedInput = document.getElementById("cr-schedule-date");
+  const schedDate = (schedInput?.value || new Date().toISOString().slice(0, 10)).trim();
+  try {
+    const res = await api("/api/router/schedule-task", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: taskId, scheduled_date: schedDate }),
+    });
+    await loadCalendar();
+    showToast(`📅 已将 ${(res.created || []).length} 条内容排期到 ${res.scheduled_date}`);
+  } catch (err) {
+    showToast(`排期失败：${err.message}`);
+  }
+});
+
 document.getElementById("btn-cr-dispatch-render").addEventListener("click", async () => {
   if (!state.currentTask?.task_id) return;
   const btn = document.getElementById("btn-cr-dispatch-render");
@@ -1504,7 +1541,13 @@ document.getElementById("btn-cr-dispatch-render").addEventListener("click", asyn
     const res = await api("/api/router/dispatch-all", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ task_id: state.currentTask.task_id, auto_render: true, render_douyin: true }),
+      body: JSON.stringify({
+        task_id: state.currentTask.task_id,
+        x_preset: document.getElementById("cr-x-preset")?.value || "",
+        xhs_preset: document.getElementById("cr-xhs-preset")?.value || "",
+        auto_render: true,
+        render_douyin: true,
+      }),
     });
     if (res.dispatched?.douyin_episode) {
       state.selectedEp = res.dispatched.douyin_episode;
@@ -1529,7 +1572,11 @@ document.getElementById("btn-cr-dispatch-all").addEventListener("click", async (
     const res = await api("/api/router/dispatch-all", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ task_id: state.currentTask.task_id }),
+      body: JSON.stringify({
+        task_id: state.currentTask.task_id,
+        x_preset: document.getElementById("cr-x-preset")?.value || "",
+        xhs_preset: document.getElementById("cr-xhs-preset")?.value || "",
+      }),
     });
     if (res.dispatched?.douyin_episode) {
       state.selectedEp = res.dispatched.douyin_episode;
@@ -1858,16 +1905,26 @@ document.getElementById("btn-sync").addEventListener("click", async () => {
 // Brand Style Presets
 function renderPresets() {
   const all = state.presets || [];
-  const fillSelect = (id, plat) => {
+  const fillSelect = (id, plat, allowBlank = false) => {
     const sel = document.getElementById(id);
     if (!sel) return;
     const rows = all.filter((p) => p.platform === plat);
+    if (allowBlank) {
+      sel.innerHTML = `<option value="">（保持原风格）</option>` + rows.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
+      return;
+    }
     sel.innerHTML = rows.length
       ? rows.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("")
       : `<option value="">暂无保存预设</option>`;
   };
   fillSelect("x-preset-select", "x");
   fillSelect("xhs-preset-select", "xiaohongshu");
+  fillSelect("cr-x-preset", "x", true);
+  fillSelect("cr-xhs-preset", "xiaohongshu", true);
+  const schedInput = document.getElementById("cr-schedule-date");
+  if (schedInput && !schedInput.value) {
+    schedInput.value = new Date().toISOString().slice(0, 10);
+  }
 }
 
 document.getElementById("btn-x-preset-save")?.addEventListener("click", async () => {

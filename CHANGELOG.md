@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.3.0] - 2026-12-09
+- Added Creator Studio inline Brand Style Preset binding (`router.apply_presets_to_task`, `POST /api/router/apply-presets`, and `#cr-x-preset` / `#cr-xhs-preset` toolbar), plus `dispatch_task_to_studios()` support for preserving `card_style` & applying selected presets on dispatch.
+- Added batch Creator-to-Calendar scheduling (`router.schedule_task_to_calendar`, `POST /api/router/schedule-task`) and one-click **「📅 一键加入排期日历」** action in `一鱼三吃创作台`.
+
 ## [1.2.1] - 2026-12-09
 - Added commercial industry demo profiles (`default`, `crossborder`, `mcn`) in `core/demo_profiles.py` with bespoke SVG cards, 14-day trends, multi-workspace lists, calendars, and `--demo-profile` CLI flag (`agent_cli.py serve`, `start.sh`).
 - Added live in-UI demo profile switching (`POST /api/demo/profile` + topbar `#demo-profile-select` dropdown) so presenters can switch scenarios without restarting.

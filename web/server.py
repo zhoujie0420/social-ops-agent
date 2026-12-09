@@ -995,7 +995,11 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 return
             task_id = str(body.get("task_id") or "").strip()
             try:
-                res = router.dispatch_task_to_studios(task_id)
+                res = router.dispatch_task_to_studios(
+                    task_id,
+                    x_preset=str(body.get("x_preset") or ""),
+                    xhs_preset=str(body.get("xhs_preset") or ""),
+                )
                 if body.get("auto_render"):
                     rendered: dict[str, Any] = {}
                     dispatched = res.get("dispatched") or {}
@@ -1034,6 +1038,38 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             try:
                 task = router.autofix_task_bundle(task_id)
                 self._send_json(200, task)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/router/apply-presets":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            task_id = str(body.get("task_id") or "").strip()
+            try:
+                task = router.apply_presets_to_task(
+                    task_id,
+                    x_preset=str(body.get("x_preset") or ""),
+                    xhs_preset=str(body.get("xhs_preset") or ""),
+                )
+                self._send_json(200, task)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/router/schedule-task":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            task_id = str(body.get("task_id") or "").strip()
+            sched_date = str(body.get("scheduled_date") or "").strip()
+            plats = body.get("platforms") if isinstance(body.get("platforms"), list) else None
+            try:
+                res = router.schedule_task_to_calendar(task_id, sched_date, platforms=plats)
+                self._send_json(200, res)
             except FileNotFoundError as exc:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:

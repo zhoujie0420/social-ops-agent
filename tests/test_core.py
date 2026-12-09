@@ -253,6 +253,24 @@ class TestRouterBriefAndImport(unittest.TestCase):
                 fixed = router.autofix_task_bundle(task_id)
                 self.assertIn("xiaohongshu", fixed.get("autofix_changes", {}))
                 self.assertTrue(fixed["compliance"]["all_passed"], fixed["compliance"])
+
+                workspaces.save_preset("Editorial Card", "x", {"card_style": "editorial_paper", "desk_note": "Preset Note"})
+                workspaces.save_preset("Dark Memo", "xiaohongshu", {"format_id": "memo_dark", "hashtags": "#品牌种草 #普通人用AI"})
+                styled = router.apply_presets_to_task(task_id, x_preset="Editorial Card", xhs_preset="Dark Memo")
+                self.assertEqual(styled["bundle"]["x"]["card_style"], "editorial_paper")
+                self.assertEqual(styled["bundle"]["xiaohongshu"]["format_id"], "memo_dark")
+
+                disp = router.dispatch_task_to_studios(task_id)
+                self.assertTrue(disp["ok"])
+                x_saved = json.loads((rt / "x" / "current_draft.json").read_text(encoding="utf-8"))
+                self.assertEqual(x_saved["card_style"], "editorial_paper")
+                xhs_saved = json.loads((rt / "xiaohongshu" / "current_draft.json").read_text(encoding="utf-8"))
+                self.assertEqual(xhs_saved["format_id"], "memo_dark")
+
+                sched_res = router.schedule_task_to_calendar(task_id, "2026-12-20")
+                self.assertEqual(len(sched_res["created"]), 3)
+                cal_dec20 = [it for it in state_db.list_calendar_items(db_path=db_path) if it["date_key"] == "2026-12-20"]
+                self.assertEqual(len(cal_dec20), 3)
             finally:
                 router.RUNTIME_DIR = orig_rt
                 router.TASKS_DIR = orig_tasks
@@ -365,7 +383,13 @@ class TestDemoServerHTTP(unittest.TestCase):
                     self.assertEqual(len(body_p["slides_html"]), 2)
                     self.assertIn("对比测试", body_p["slides_html"][0])
 
-        for bad_url in ("/api/accounts/config", "/api/calendar/schedule", "/api/router/autofix-task"):
+        for bad_url in (
+            "/api/accounts/config",
+            "/api/calendar/schedule",
+            "/api/router/autofix-task",
+            "/api/router/apply-presets",
+            "/api/router/schedule-task",
+        ):
             method = "PUT" if "accounts" in bad_url else "POST"
             req = urllib.request.Request(
                 f"http://127.0.0.1:{self.port}{bad_url}",
