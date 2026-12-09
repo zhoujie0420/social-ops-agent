@@ -14,7 +14,8 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.2**: 14-day engagement trend sparkline (`get_trend_series`), date-range filtering on `/api/export/report` + Calendar `仅导出本月` toggle, and Creator Studio one-click 3-platform compliance autofix (`router.autofix_task_bundle` + `POST /api/router/autofix-task`).
 - [x] **v1.2.1**: Commercial industry demo profiles (`default`, `crossborder`, `mcn`) via `--demo-profile` & live UI switcher (`POST /api/demo/profile`), plus B2B [docs/CLIENT_DEMO_PLAYBOOK.md](docs/CLIENT_DEMO_PLAYBOOK.md).
 - [x] **v1.3**: Creator Studio inline Brand Preset binding (`router.apply_presets_to_task`, `POST /api/router/apply-presets`), `card_style` dispatch preservation, and batch Creator-to-Calendar scheduling (`router.schedule_task_to_calendar`, `POST /api/router/schedule-task`).
+- [x] **v1.4 (UX Streamlining)**: Consolidated navigation from 7 to 5 pillars, embedded Hot-Topic Inspiration chips into Creator Studio's 3-step pipeline (`① 定选题与模式` → `② 三端内容与合规` → `③ 出图分发与排期`), and folded Guardrails Sandbox into **配置与风控**.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.4 — Multi-Account Pre-Publish Readiness Diagnostics**: Validate local browser profile & platform login readiness hints cleanly in `doctor` and Setup UI.
-- [ ] **v1.4 — Notification Delivery History Log**: Record masked push receipts (`feishu` / `wework` / `telegram` / `dingtalk`) in `state_db` with an audit timeline in Settings.
+- [ ] **v1.5 — Multi-Account Pre-Publish Readiness Diagnostics**: Validate local browser profile & platform login readiness hints cleanly in `doctor` and Setup UI.
+- [ ] **v1.5 — Notification Delivery History Log**: Record masked push receipts (`feishu` / `wework` / `telegram` / `dingtalk`) in `state_db` with an audit timeline in Settings.

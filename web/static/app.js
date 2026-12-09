@@ -4,6 +4,9 @@ const state = {
   attrPlat: "all",
   radarMode: "ai",
   radarQuery: "",
+  radarExpanded: false,
+  creatorEngine: "brief",
+  creatorEngineAutoSet: false,
   overview: null,
   drafts: null,
   hotTopics: null,
@@ -24,12 +27,10 @@ const state = {
 
 const VIEW_TITLES = {
   overview: "总览看板",
-  creator: "一鱼三吃创作台",
-  studio: "内容审阅与草稿中心",
-  calendar: "排期日历与复盘",
-  radar: "实时热点雷达",
-  guardrails: "离线风控质检台",
-  settings: "策略配置与通知中心",
+  creator: "内容创作台",
+  studio: "视觉审阅工坊",
+  calendar: "排期与周报",
+  settings: "配置与风控",
 };
 
 function esc(str) {
@@ -915,40 +916,50 @@ document.getElementById("btn-dy-mark").addEventListener("click", async () => {
   showToast(`✅ 已记录 ${state.selectedEp} 至抖音归因库`);
 });
 
-// Hot-Topic Radar
+// Hot-Topic Inspiration Bar (embedded inside Creator Studio)
 function renderHotTopics() {
   const d = state.hotTopics;
   if (!d) return;
-  document.getElementById("radar-meta").textContent = `最近抓取：${d.fetched_at || "未抓取"} · 总抓取 ${d.total_fetched || 0} 条 · AI 高关联 ${(d.ai_tech_hot_topics || []).length} 条`;
+  const aiCount = (d.ai_tech_hot_topics || []).length;
+  const metaEl = document.getElementById("radar-meta");
+  if (metaEl) {
+    metaEl.textContent = `最近更新：${d.fetched_at || "未抓取"} · 行业热词 ${aiCount} 条`;
+  }
   const list = state.radarMode === "ai" ? (d.ai_tech_hot_topics || []) : (d.mass_general_top_hot || []);
   const q = state.radarQuery.trim().toLowerCase();
-  const filtered = q ? list.filter((it) => `${it.title} ${(it.matched_keywords || []).join(" ")}`.toLowerCase().includes(q)) : list;
+  const filtered = q
+    ? list.filter((it) => `${it.title} ${(it.matched_keywords || []).join(" ")}`.toLowerCase().includes(q))
+    : list;
+  const visible = state.radarExpanded ? filtered : filtered.slice(0, 6);
 
-  document.getElementById("radar-list").innerHTML = filtered.length
-    ? filtered.map((it) => `
-        <div class="radar-row">
-          <div><span class="badge">${esc(it.source)} #${it.rank}</span></div>
-          <div>
-            <strong>${esc(it.title)}</strong>
-            ${it.matched_keywords?.length ? `<span class="text-muted"> · 关键词: ${esc(it.matched_keywords.join(", "))}</span>` : ""}
-          </div>
-          <div class="radar-score">
-            ${it.ai_score ? `AI分 ${it.ai_score}` : `热度 ${it.hot_value || "-"}`}
-          </div>
-          <div>
-            <button class="btn btn-secondary radar-send-btn" data-topic="${esc(it.title)}">✨ 导入创作台</button>
-          </div>
-        </div>
+  const expBtn = document.getElementById("btn-radar-expand");
+  if (expBtn) {
+    expBtn.classList.toggle("hidden", filtered.length <= 6);
+    expBtn.textContent = state.radarExpanded ? "收起" : `展开全部 (${filtered.length})`;
+  }
+
+  document.getElementById("radar-list").innerHTML = visible.length
+    ? visible.map((it) => `
+        <button type="button" class="cr-radar-chip" data-topic="${esc(it.title)}" title="${esc(it.title)}">
+          <span class="cr-radar-chip-src">${esc(it.source)} #${it.rank}</span>
+          <span class="cr-radar-chip-text">${esc(it.title)}</span>
+        </button>
       `).join("")
-    : `<div class="empty-state">暂无匹配热榜条目</div>`;
+    : `<div class="text-muted" style="font-size:12px;">暂无匹配热点，可直接输入自定义选题或点击刷新</div>`;
 }
 
 document.getElementById("radar-list").addEventListener("click", (e) => {
-  const btn = e.target.closest(".radar-send-btn");
-  if (!btn) return;
-  document.getElementById("cr-topic").value = btn.dataset.topic || "";
-  switchView("creator");
-  showToast("已将热点导入创作台");
+  const chip = e.target.closest(".cr-radar-chip");
+  if (!chip) return;
+  const input = document.getElementById("cr-topic");
+  input.value = chip.dataset.topic || "";
+  input.focus();
+  showToast(`✨ 已填入选题：${(chip.dataset.topic || "").slice(0, 24)}`);
+});
+
+document.getElementById("btn-radar-expand")?.addEventListener("click", () => {
+  state.radarExpanded = !state.radarExpanded;
+  renderHotTopics();
 });
 
 document.getElementById("radar-mode-pills").addEventListener("click", (e) => {
@@ -967,17 +978,17 @@ document.getElementById("radar-search").addEventListener("input", (e) => {
 document.getElementById("btn-radar-refresh").addEventListener("click", async () => {
   const btn = document.getElementById("btn-radar-refresh");
   btn.disabled = true;
-  btn.textContent = "抓取中...";
+  btn.textContent = "刷新中...";
   try {
     const res = await api("/api/hot-topics/refresh", { method: "POST" });
     state.hotTopics = res.data;
     renderHotTopics();
-    showToast("✅ 全网热榜已刷新");
+    showToast("✅ 全网热点已刷新");
   } catch (err) {
     showToast(`刷新失败：${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = "↻ 立即刷新热榜";
+    btn.textContent = "↻ 刷新";
   }
 });
 
@@ -1272,7 +1283,30 @@ function renderLlmStatus() {
   document.getElementById("llm-masked-note").textContent = s.masked_key
     ? `当前已存 Key：${s.masked_key}${s.env_override ? "（环境变量优先）" : ""}`
     : "未保存 API Key";
+  if (!state.creatorEngineAutoSet) {
+    state.creatorEngine = s.configured && !state.overview?.demo_mode ? "api" : "brief";
+    state.creatorEngineAutoSet = true;
+  }
+  updateCreatorModeUI();
 }
+
+function updateCreatorModeUI() {
+  const mode = state.creatorEngine === "api" ? "api" : "brief";
+  document.querySelectorAll("#cr-mode-pills .pill").forEach((el) => {
+    el.classList.toggle("active", el.dataset.engine === mode);
+  });
+  const btn = document.getElementById("btn-cr-run");
+  if (btn && !btn.disabled) {
+    btn.textContent = mode === "api" ? "⚡ API 一键生成三端内容" : "🤖 生成订阅制任务单 ($0)";
+  }
+}
+
+document.getElementById("cr-mode-pills")?.addEventListener("click", (e) => {
+  const pill = e.target.closest(".pill");
+  if (!pill) return;
+  state.creatorEngine = pill.dataset.engine === "api" ? "api" : "brief";
+  updateCreatorModeUI();
+});
 
 document.getElementById("llm-preset").addEventListener("change", (e) => {
   const preset = state.llmStatus?.presets?.[e.target.value];
@@ -1302,13 +1336,39 @@ function getSelectedCreatorPlatforms() {
   return [...document.querySelectorAll(".cr-plat:checked")].map((el) => el.value);
 }
 
+function updateCreatorStepper(task) {
+  const steps = document.querySelectorAll("#cr-stepper .cr-step");
+  if (!steps.length) return;
+  const hasTask = Boolean(task);
+  const hasBundle = Boolean(task && task.bundle);
+  steps.forEach((el) => {
+    const idx = Number(el.dataset.step);
+    el.classList.remove("active", "done");
+    if (!hasTask) {
+      if (idx === 1) el.classList.add("active");
+    } else if (!hasBundle) {
+      if (idx === 1) el.classList.add("done");
+      if (idx === 2) el.classList.add("active");
+    } else {
+      if (idx <= 2) el.classList.add("done");
+      if (idx === 3) el.classList.add("active");
+    }
+  });
+}
+
 function renderCreatorTask(task) {
   state.currentTask = task;
+  updateCreatorStepper(task);
   if (!task) return;
   document.getElementById("cr-brief-card").classList.remove("hidden");
   document.getElementById("cr-task-id").textContent = task.task_id;
   document.getElementById("cr-brief-pre").textContent = task.prompt_md || "";
   document.getElementById("cr-import-json").value = task.bundle ? JSON.stringify(task.bundle, null, 2) : "";
+
+  const briefDetails = document.getElementById("cr-brief-details");
+  if (briefDetails) {
+    briefDetails.open = !Boolean(task.bundle);
+  }
 
   const wrap = document.getElementById("cr-results-wrap");
   if (!task.bundle) {
@@ -1318,6 +1378,12 @@ function renderCreatorTask(task) {
   wrap.classList.remove("hidden");
   const comp = task.compliance || { all_passed: false, platforms: {} };
   document.getElementById("cr-results-meta").textContent = `任务 ${task.task_id} · 模式 ${task.mode} · 整体合规：${comp.all_passed ? "✅ 全部通过" : "⚠️ 存在待修正项"}`;
+
+  const autofixBtn = document.getElementById("btn-cr-autofix");
+  if (autofixBtn) {
+    autofixBtn.className = comp.all_passed ? "btn btn-secondary" : "btn btn-primary";
+    autofixBtn.textContent = comp.all_passed ? "✨ 合规复查与净化" : "✨ 一键合规净化三端（建议先点）";
+  }
 
   const cards = [];
   if (task.bundle.x) {
@@ -1374,6 +1440,8 @@ function renderCreatorTask(task) {
 
 function renderTasksList() {
   const list = state.tasks || [];
+  const countEl = document.getElementById("cr-tasks-count");
+  if (countEl) countEl.textContent = String(list.length);
   document.getElementById("cr-tasks-list").innerHTML = list.length
     ? list.map((t) => `
         <div class="task-row" data-tid="${esc(t.task_id)}">
@@ -1391,6 +1459,10 @@ function renderTasksList() {
     : `<div class="empty-state">暂无创作任务，在上方输入热点即可开始</div>`;
 }
 
+document.getElementById("btn-cr-toggle-history")?.addEventListener("click", () => {
+  document.getElementById("cr-history-drawer")?.classList.toggle("hidden");
+});
+
 document.getElementById("cr-tasks-list").addEventListener("click", (e) => {
   const row = e.target.closest(".task-row");
   if (!row) return;
@@ -1399,57 +1471,50 @@ document.getElementById("cr-tasks-list").addEventListener("click", (e) => {
     document.getElementById("cr-topic").value = t.topic || "";
     document.getElementById("cr-angle").value = t.angle || "";
     renderCreatorTask(t);
+    document.getElementById("cr-history-drawer")?.classList.add("hidden");
   }
 });
 
-document.getElementById("btn-cr-brief").addEventListener("click", async () => {
+document.getElementById("btn-cr-run").addEventListener("click", async () => {
   const topic = document.getElementById("cr-topic").value.trim();
   if (!topic) return showToast("请先输入核心热点主题");
+  const angle = document.getElementById("cr-angle").value.trim();
+  const platforms = getSelectedCreatorPlatforms();
+  if (state.creatorEngine === "api") {
+    const btn = document.getElementById("btn-cr-run");
+    btn.disabled = true;
+    btn.textContent = "模型生成与质检中...";
+    try {
+      const task = await api("/api/router/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic, angle, platforms, auto_repair: true }),
+      });
+      renderCreatorTask(task);
+      state.tasks = (await api("/api/tasks")).tasks || [];
+      renderTasksList();
+      showToast("✅ BYOK API 已生成三平台方案");
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      updateCreatorModeUI();
+    }
+    return;
+  }
+
   try {
     const task = await api("/api/router/brief", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        topic,
-        angle: document.getElementById("cr-angle").value.trim(),
-        platforms: getSelectedCreatorPlatforms(),
-      }),
+      body: JSON.stringify({ topic, angle, platforms }),
     });
     renderCreatorTask(task);
     state.tasks = (await api("/api/tasks")).tasks || [];
     renderTasksList();
-    showToast("✅ 已生成零成本订阅制任务单");
+    showToast("✅ 已生成零成本订阅制任务单，请复制发给 Agent");
   } catch (err) {
     showToast(`生成失败：${err.message}`);
-  }
-});
-
-document.getElementById("btn-cr-generate").addEventListener("click", async () => {
-  const topic = document.getElementById("cr-topic").value.trim();
-  if (!topic) return showToast("请先输入核心热点主题");
-  const btn = document.getElementById("btn-cr-generate");
-  btn.disabled = true;
-  btn.textContent = "模型生成与质检中...";
-  try {
-    const task = await api("/api/router/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        topic,
-        angle: document.getElementById("cr-angle").value.trim(),
-        platforms: getSelectedCreatorPlatforms(),
-        auto_repair: true,
-      }),
-    });
-    renderCreatorTask(task);
-    state.tasks = (await api("/api/tasks")).tasks || [];
-    renderTasksList();
-    showToast("✅ BYOK API 已生成三平台方案");
-  } catch (err) {
-    showToast(`⚠️ ${err.message}`);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "⚡ BYOK API 一键直出";
   }
 });
 
@@ -1562,7 +1627,7 @@ document.getElementById("btn-cr-dispatch-render").addEventListener("click", asyn
     showToast(`⚠️ 自动出图/出片失败：${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = "🎨 一键导入并自动出图/出片";
+    btn.textContent = "🎨 导入工坊并自动出图/出片";
   }
 });
 

@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.4.0] - 2026-12-09
+- Streamlined Workbench sidebar navigation from 7 tabs down to 5 clear pillars (`总览看板` / `内容创作台` / `视觉审阅工坊` / `排期与周报` / `配置与风控`).
+- Merged Hot-Topic Radar into Creator Studio as a 1-click clickable topic inspiration bar (`#cr-radar-box`), added a visual 3-step pipeline (`① 定选题与模式` → `② 三端内容与合规` → `③ 出图分发与排期`), unified engine mode toggle (`$0` Subscription vs. BYOK API), collapsible task history drawer, and organized the delivery bar with a secondary `更多 ▾` menu.
+- Consolidated the standalone Guardrails Lab page into a collapsible **Offline Policy Test Sandbox** inside **配置与风控**, while keeping all compliance checks & one-click sanitization built into Creator Studio and Studio draft saves.
+
 ## [1.3.0] - 2026-12-09
 - Added Creator Studio inline Brand Style Preset binding (`router.apply_presets_to_task`, `POST /api/router/apply-presets`, and `#cr-x-preset` / `#cr-xhs-preset` toolbar), plus `dispatch_task_to_studios()` support for preserving `card_style` & applying selected presets on dispatch.
 - Added batch Creator-to-Calendar scheduling (`router.schedule_task_to_calendar`, `POST /api/router/schedule-task`) and one-click **「📅 一键加入排期日历」** action in `一鱼三吃创作台`.

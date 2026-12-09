@@ -40,29 +40,23 @@
           <span class="nav-dot"></span>总览看板
         </button>
         <button class="nav-item" data-view="creator">
-          <span class="nav-dot"></span>一鱼三吃创作台
+          <span class="nav-dot"></span>内容创作台
         </button>
         <button class="nav-item" data-view="studio">
-          <span class="nav-dot"></span>内容审阅与草稿
+          <span class="nav-dot"></span>视觉审阅工坊
         </button>
         <button class="nav-item" data-view="calendar">
-          <span class="nav-dot"></span>排期日历与复盘
-        </button>
-        <button class="nav-item" data-view="radar">
-          <span class="nav-dot"></span>实时热点雷达
-        </button>
-        <button class="nav-item" data-view="guardrails">
-          <span class="nav-dot"></span>离线风控质检台
+          <span class="nav-dot"></span>排期与周报
         </button>
         <button class="nav-item" data-view="settings">
-          <span class="nav-dot"></span>策略与通知中心
+          <span class="nav-dot"></span>配置与风控
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="health-pill" id="sidebar-health">
           <span class="pulse-dot"></span>
-          <span>Offline Brain v1.3 就绪</span>
+          <span>Offline Brain v1.4 就绪</span>
         </div>
         <div class="mode-note">
           执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
@@ -152,103 +146,153 @@
           </div>
         </section>
 
-        <!-- VIEW 1B: DUAL-ENGINE MULTI-PLATFORM CREATOR STUDIO -->
+        <!-- VIEW 2: STREAMLINED 3-STEP CREATOR STUDIO -->
         <section id="view-creator" class="view-panel hidden">
+          <div id="cr-stepper" class="cr-stepper">
+            <div class="cr-step active" data-step="1">
+              <span class="cr-step-num">1</span>
+              <span>定选题与模式</span>
+            </div>
+            <div class="cr-step" data-step="2">
+              <span class="cr-step-num">2</span>
+              <span>三端内容与合规</span>
+            </div>
+            <div class="cr-step" data-step="3">
+              <span class="cr-step-num">3</span>
+              <span>出图分发与排期</span>
+            </div>
+          </div>
+
           <div class="card">
             <div class="card-head">
               <div>
-                <h2 class="card-title">一鱼三吃创作台 · 双引擎驱动（订阅制 Agent $0 / BYOK API）</h2>
-                <p class="card-sub">输入 1 个热点或从热榜导入，自动注入历史胜率与平台冷却规则，产出 X / 小红书 / 抖音 3 套原生内容包</p>
+                <h2 class="card-title">① 确定主题与生成引擎</h2>
+                <p class="card-sub">挑选热点或输入主题，一次产出 X / 小红书 / 抖音三端原生内容并自动内置合规拦截</p>
               </div>
-              <span id="creator-llm-badge" class="badge badge-warn">BYOK API 未配置（可用订阅模式 $0）</span>
+              <div class="btn-row">
+                <span id="creator-llm-badge" class="badge badge-warn">BYOK API 未配置（可用订阅模式 $0）</span>
+                <button id="btn-cr-toggle-history" class="btn btn-ghost">🗂 历史任务 (<span id="cr-tasks-count">0</span>)</button>
+              </div>
+            </div>
+
+            <div id="cr-history-drawer" class="cr-history-drawer hidden">
+              <div id="cr-tasks-list" class="stack-list"></div>
+            </div>
+
+            <!-- Embedded Hot-Topic Inspiration Bar -->
+            <div id="cr-radar-box" class="cr-radar-box">
+              <div class="cr-radar-head">
+                <div class="cr-radar-title-wrap">
+                  <span class="cr-radar-title">🔥 热点灵感快选（点击直接填入选题）</span>
+                  <span class="text-muted" id="radar-meta" style="font-size:11px;">加载中...</span>
+                </div>
+                <div class="btn-row">
+                  <div class="pill-group" id="radar-mode-pills">
+                    <button class="pill active" data-mode="ai">AI / 行业</button>
+                    <button class="pill" data-mode="general">大众热榜</button>
+                  </div>
+                  <input id="radar-search" class="text-input" type="search" placeholder="筛选热词..." style="width:150px; padding:5px 9px;" />
+                  <button id="btn-radar-refresh" class="btn btn-secondary" style="padding:5px 10px;">↻ 刷新</button>
+                  <button id="btn-radar-expand" class="btn btn-ghost" style="padding:5px 9px;">展开全部</button>
+                </div>
+              </div>
+              <div id="radar-list" class="cr-radar-chips"></div>
             </div>
 
             <div class="form-grid">
               <div class="form-field">
                 <label>核心热点 / 选题主题 *</label>
-                <input id="cr-topic" class="text-input" type="text" placeholder="例如：人形机器人量产进厂，普通打工人该怎么应对？" />
+                <input id="cr-topic" class="text-input" type="text" placeholder="点击上方热点快选，或输入例如：便携咖啡机海外新品测评" />
               </div>
               <div class="form-field">
-                <label>切入角度 / 立场补充（可选）</label>
-                <input id="cr-angle" class="text-input" type="text" placeholder="例如：X 聊硬件良率与 Capex，小红书聊不想洗碗的家务共鸣，抖音聊 10 万块买不买" />
+                <label>切入角度 / 差异化补充（可选）</label>
+                <input id="cr-angle" class="text-input" type="text" placeholder="例如：X 突出户外参数，小红书做真实对比，抖音拍 35s 开箱" />
               </div>
             </div>
 
             <div class="form-actions">
               <div class="btn-row">
-                <label class="checkbox-inline"><input type="checkbox" class="cr-plat" value="x" checked /> X (Twitter)</label>
+                <div class="pill-group" id="cr-mode-pills">
+                  <button type="button" class="pill active" data-engine="brief">🤖 订阅制 $0 模式</button>
+                  <button type="button" class="pill" data-engine="api">⚡ API 一键直出</button>
+                </div>
+                <label class="checkbox-inline"><input type="checkbox" class="cr-plat" value="x" checked /> X</label>
                 <label class="checkbox-inline"><input type="checkbox" class="cr-plat" value="xiaohongshu" checked /> 小红书</label>
                 <label class="checkbox-inline"><input type="checkbox" class="cr-plat" value="douyin" checked /> 抖音</label>
               </div>
               <div class="btn-row">
-                <button id="btn-cr-brief" class="btn btn-secondary">🤖 生成订阅制任务单 ($0 API 费)</button>
-                <button id="btn-cr-generate" class="btn btn-primary">⚡ BYOK API 一键直出</button>
+                <button id="btn-cr-run" class="btn btn-primary">🤖 生成订阅制任务单 ($0)</button>
               </div>
             </div>
           </div>
 
-          <!-- Mode A Panel: Subscription Agent Brief & Import -->
+          <!-- Step 2A: Subscription Handoff (auto-collapses once bundle is loaded) -->
           <div id="cr-brief-card" class="card hidden">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">模式 A：订阅制 Agent 任务单 <span id="cr-task-id" class="badge"></span></h2>
-                <p class="card-sub">零额外 API 费用：一键复制发给 Antigravity / Claude Code / OpenClaw，生成 JSON 后粘回下方立刻做三平台合规质检</p>
-              </div>
-              <div class="btn-row">
-                <button id="btn-cr-copy-brief" class="btn btn-primary">📋 复制完整任务单</button>
-              </div>
-            </div>
-            <div class="grid-2-eq">
-              <div class="form-field">
-                <label>自动注入上下文的任务提示词（runtime/tasks/*.md）</label>
-                <pre id="cr-brief-pre" class="code-pre"></pre>
-              </div>
-              <div class="form-stack">
-                <div class="form-field">
-                  <label>回传粘贴 Agent 生成的 JSON（自动剥离 Markdown 代码块并做三端合规扫描）</label>
-                  <textarea id="cr-import-json" class="textarea-input" rows="12" placeholder='{"x": {...}, "xiaohongshu": {...}, "douyin": {...}}'></textarea>
+            <details id="cr-brief-details" open>
+              <summary class="cr-details-summary">
+                <span>② 订阅制 Agent 任务单（复制发给 Antigravity / Claude → 粘回 JSON 即可质检）</span>
+                <span id="cr-task-id" class="badge"></span>
+              </summary>
+              <div style="margin-top:12px;">
+                <div class="btn-row" style="margin-bottom:10px; justify-content:flex-end;">
+                  <button id="btn-cr-copy-brief" class="btn btn-primary">📋 复制完整任务单</button>
                 </div>
-                <div class="btn-row">
-                  <button id="btn-cr-import" class="btn btn-primary">🛡️ 校验并渲染三平台成品</button>
+                <div class="grid-2-eq">
+                  <div class="form-field">
+                    <label>自动注入上下文的任务提示词（runtime/tasks/*.md）</label>
+                    <pre id="cr-brief-pre" class="code-pre"></pre>
+                  </div>
+                  <div class="form-stack">
+                    <div class="form-field">
+                      <label>回传粘贴 Agent 生成的 JSON（自动剥离代码块并运行合规质检）</label>
+                      <textarea id="cr-import-json" class="textarea-input" rows="10" placeholder='{"x": {...}, "xiaohongshu": {...}, "douyin": {...}}'></textarea>
+                    </div>
+                    <div class="btn-row">
+                      <button id="btn-cr-import" class="btn btn-primary">🛡️ 校验并渲染三平台成品</button>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
+            </details>
           </div>
 
-          <!-- Generated 3-Platform Results -->
+          <!-- Step 2B & Step 3: Generated 3-Platform Results & Clean Delivery Bar -->
           <div id="cr-results-wrap" class="card hidden">
             <div class="card-head">
               <div>
-                <h2 class="card-title">三平台原生改编结果与风控体检</h2>
+                <h2 class="card-title">② 三端原生内容与自动合规检查</h2>
                 <p class="card-sub" id="cr-results-meta"></p>
               </div>
               <div class="btn-row">
                 <button id="btn-cr-autofix" class="btn btn-secondary">✨ 一键合规净化三端</button>
-                <button id="btn-cr-dispatch-render" class="btn btn-primary">🎨 一键导入并自动出图/出片</button>
-                <button id="btn-cr-dispatch-all" class="btn btn-secondary">🚀 仅导入三平台工坊</button>
-                <button id="btn-cr-apply-x" class="btn btn-secondary">📝 仅写 X 草稿</button>
-                <button id="btn-cr-push" class="btn btn-secondary">📲 整包推送飞书</button>
               </div>
             </div>
-            <div class="cr-toolbar">
-              <label class="cr-tool-item">X 预设 <select id="cr-x-preset" class="select-input"></select></label>
-              <label class="cr-tool-item">小红书预设 <select id="cr-xhs-preset" class="select-input"></select></label>
-              <button id="btn-cr-apply-presets" class="btn btn-secondary">🎨 套用品牌预设</button>
-              <label class="cr-tool-item">排期日期 <input id="cr-schedule-date" type="date" class="text-input" /></label>
-              <button id="btn-cr-schedule-all" class="btn btn-secondary">📅 一键加入排期日历</button>
-            </div>
-            <div id="cr-results-grid" class="creator-grid"></div>
-          </div>
 
-          <!-- Recent Tasks -->
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">近期创作任务队列 (runtime/tasks/)</h2>
-                <p class="card-sub">点击任意历史任务可立即恢复预览</p>
+            <div id="cr-results-grid" class="creator-grid"></div>
+
+            <div class="cr-delivery-bar">
+              <div class="cr-delivery-row">
+                <span class="text-muted" style="font-size:12px; font-weight:600;">③ 出图分发与排期：</span>
+                <label class="cr-tool-item">X 预设 <select id="cr-x-preset" class="select-input"></select></label>
+                <label class="cr-tool-item">小红书预设 <select id="cr-xhs-preset" class="select-input"></select></label>
+              </div>
+              <div class="cr-delivery-row">
+                <button id="btn-cr-dispatch-render" class="btn btn-primary">🎨 导入工坊并自动出图/出片</button>
+                <div class="cr-tool-item">
+                  <input id="cr-schedule-date" type="date" class="text-input" />
+                  <button id="btn-cr-schedule-all" class="btn btn-secondary">📅 加入排期</button>
+                </div>
+                <button id="btn-cr-push" class="btn btn-secondary">📲 推送飞书审稿</button>
+                <details class="cr-more-menu">
+                  <summary class="btn btn-ghost">更多 ▾</summary>
+                  <div class="cr-more-dropdown">
+                    <button id="btn-cr-dispatch-all" class="btn btn-ghost">🚀 仅导入工坊不出图</button>
+                    <button id="btn-cr-apply-presets" class="btn btn-ghost">🎨 仅套用预设到当前卡片</button>
+                    <button id="btn-cr-apply-x" class="btn btn-ghost">📝 仅写 X 草稿文件</button>
+                  </div>
+                </details>
               </div>
             </div>
-            <div id="cr-tasks-list" class="stack-list"></div>
           </div>
         </section>
 
@@ -620,81 +664,6 @@
           </div>
         </section>
 
-        <!-- VIEW 3: HOT-TOPIC RADAR -->
-        <section id="view-radar" class="view-panel hidden">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">全网大众热榜雷达（抖音 + 头条 + 百度）</h2>
-                <p class="card-sub" id="radar-meta">加载中...</p>
-              </div>
-              <div class="btn-row">
-                <input id="radar-search" class="text-input" type="search" placeholder="搜索关键词（如 AI、手机、机器人）..." />
-                <div class="pill-group" id="radar-mode-pills">
-                  <button class="pill active" data-mode="ai">AI / 科技高关联</button>
-                  <button class="pill" data-mode="general">全网大众热榜</button>
-                </div>
-                <button id="btn-radar-refresh" class="btn btn-primary">↻ 立即刷新热榜</button>
-              </div>
-            </div>
-            <div id="radar-list" class="radar-list"></div>
-          </div>
-        </section>
-
-        <!-- VIEW 4: GUARDRAILS LAB -->
-        <section id="view-guardrails" class="view-panel hidden">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">离线风控质检台 (Guardrails Lab)</h2>
-                <p class="card-sub">发文或保存草稿前用代码硬校验：拦截黑话、引流违禁词、标签/外链禁忌与冷却冲突</p>
-              </div>
-              <div class="btn-row">
-                <button class="btn btn-secondary demo-preset" data-preset="xhs-bad">测试：小红书黑话</button>
-                <button class="btn btn-secondary demo-preset" data-preset="dy-bad">测试：抖音引流词</button>
-                <button class="btn btn-secondary demo-preset" data-preset="x-good">测试：X 合规英文</button>
-              </div>
-            </div>
-
-            <div class="form-grid">
-              <div class="form-field">
-                <label>目标平台</label>
-                <select id="gl-platform" class="select-input">
-                  <option value="xiaohongshu">小红书 (Xiaohongshu)</option>
-                  <option value="x">X (Twitter)</option>
-                  <option value="douyin">抖音 (Douyin)</option>
-                </select>
-              </div>
-              <div class="form-field">
-                <label>版式 ID（可选，如 life_comic / community_chat）</label>
-                <input id="gl-format" class="text-input" type="text" placeholder="life_comic" />
-              </div>
-              <div class="form-field">
-                <label>标题 / 主贴 Hook（小红书 ≤20 字）</label>
-                <input id="gl-title" class="text-input" type="text" placeholder="输入标题或主题..." />
-              </div>
-              <div class="form-field">
-                <label>回复对象 Handle（X 回复检查可选）</label>
-                <input id="gl-handle" class="text-input" type="text" placeholder="@oxgeek" />
-              </div>
-              <div class="form-field form-span-2">
-                <label>正文 / 文案内容</label>
-                <textarea id="gl-body" class="textarea-input" rows="5" placeholder="粘贴需要质检的英文推文、小红书正文或抖音口播文案..."></textarea>
-              </div>
-            </div>
-            <div class="form-actions">
-              <label class="checkbox-inline">
-                <input id="gl-is-reply" type="checkbox" /> 这是一条 X 回复（允许携带语境链接）
-              </label>
-              <div class="btn-row">
-                <button id="btn-gl-autofix" class="btn btn-secondary">✨ 一键净化黑话/违规词</button>
-                <button id="btn-gl-run" class="btn btn-primary">▶ 运行合规检查</button>
-              </div>
-            </div>
-            <div id="gl-result" class="banner hidden mt-16"></div>
-          </div>
-        </section>
-
         <!-- VIEW 5: POLICIES & NOTIFICATIONS -->
         <section id="view-settings" class="view-panel hidden">
           <div class="card">
@@ -872,6 +841,60 @@
               </div>
             </div>
           </div>
+
+          <details class="card settings-sandbox">
+            <summary>🧪 离线风控规则测试沙盒（可选调试工具 — 创作台与草稿保存已自动内置防雷检查）</summary>
+            <div style="margin-top:16px;">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">手动文本风控规则验证</h2>
+                  <p class="card-sub">临时验证单条文案是否触碰各平台违禁词、引流词或冷却冲突规则</p>
+                </div>
+                <div class="btn-row">
+                  <button class="btn btn-secondary demo-preset" data-preset="xhs-bad">测试：小红书黑话</button>
+                  <button class="btn btn-secondary demo-preset" data-preset="dy-bad">测试：抖音引流词</button>
+                  <button class="btn btn-secondary demo-preset" data-preset="x-good">测试：X 合规英文</button>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-field">
+                  <label>目标平台</label>
+                  <select id="gl-platform" class="select-input">
+                    <option value="xiaohongshu">小红书 (Xiaohongshu)</option>
+                    <option value="x">X (Twitter)</option>
+                    <option value="douyin">抖音 (Douyin)</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>版式 ID（可选，如 life_comic / community_chat）</label>
+                  <input id="gl-format" class="text-input" type="text" placeholder="life_comic" />
+                </div>
+                <div class="form-field">
+                  <label>标题 / 主贴 Hook（小红书 ≤20 字）</label>
+                  <input id="gl-title" class="text-input" type="text" placeholder="输入标题或主题..." />
+                </div>
+                <div class="form-field">
+                  <label>回复对象 Handle（X 回复检查可选）</label>
+                  <input id="gl-handle" class="text-input" type="text" placeholder="@oxgeek" />
+                </div>
+                <div class="form-field form-span-2">
+                  <label>正文 / 文案内容</label>
+                  <textarea id="gl-body" class="textarea-input" rows="4" placeholder="粘贴需要质检的英文推文、小红书正文或抖音口播文案..."></textarea>
+                </div>
+              </div>
+              <div class="form-actions">
+                <label class="checkbox-inline">
+                  <input id="gl-is-reply" type="checkbox" /> 这是一条 X 回复（允许携带语境链接）
+                </label>
+                <div class="btn-row">
+                  <button id="btn-gl-autofix" class="btn btn-secondary">✨ 一键净化黑话/违规词</button>
+                  <button id="btn-gl-run" class="btn btn-primary">▶ 运行合规检查</button>
+                </div>
+              </div>
+              <div id="gl-result" class="banner hidden mt-16"></div>
+            </div>
+          </details>
         </section>
       </main>
     </div>

@@ -1096,10 +1096,220 @@ html, body {
   color: var(--muted);
 }
 
+.cr-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.cr-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cr-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.cr-step.active {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.cr-step.active .cr-step-num {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+
+.cr-step.done {
+  border-color: var(--ok);
+  color: var(--text);
+}
+
+.cr-step.done .cr-step-num {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #ffffff;
+}
+
+.cr-history-drawer {
+  padding: 10px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.cr-radar-box {
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.cr-radar-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cr-radar-title-wrap {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cr-radar-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cr-radar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cr-radar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+
+.cr-radar-chip:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.cr-radar-chip-src {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--primary);
+  text-transform: uppercase;
+}
+
+.cr-radar-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+.cr-details-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  list-style: none;
+}
+
+.cr-delivery-bar {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cr-delivery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cr-more-menu {
+  position: relative;
+}
+
+.cr-more-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.cr-more-dropdown {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 210px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 20;
+}
+
+.cr-more-dropdown .btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.settings-sandbox {
+  margin-top: 18px;
+}
+
+.settings-sandbox > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  list-style: none;
+}
+
+.settings-sandbox[open] > summary {
+  color: var(--text);
+}
+
 @media (max-width: 980px) {
   .app-shell { flex-direction: column; }
   .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
-  .kpi-grid, .grid-2-1, .grid-2-eq, .grid-studio-x, .grid-studio-dy, .form-grid, .form-grid-4, .setup-pills, .creator-grid {
+  .kpi-grid, .grid-2-1, .grid-2-eq, .grid-studio-x, .grid-studio-dy, .form-grid, .form-grid-4, .setup-pills, .creator-grid, .cr-stepper {
     grid-template-columns: 1fr;
   }
   .form-span-2 { grid-column: span 1; }
