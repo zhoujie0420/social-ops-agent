@@ -332,7 +332,9 @@ def cmd_notify(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     from web.server import run_server
 
-    run_server(host=args.host, port=args.port, demo_mode=bool(getattr(args, "demo", False)))
+    prof = str(getattr(args, "demo_profile", "default") or "default")
+    is_demo = bool(getattr(args, "demo", False)) or prof != "default"
+    run_server(host=args.host, port=args.port, demo_mode=is_demo, demo_profile=prof)
     return 0
 
 
@@ -478,6 +480,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8787)
     p_srv.add_argument("--demo", action="store_true", help="Run in read-only sanitized client demo mode.")
+    p_srv.add_argument(
+        "--demo-profile",
+        choices=["default", "crossborder", "mcn"],
+        default="default",
+        help="Industry demo dataset (auto-enables read-only --demo mode when non-default).",
+    )
 
     sub.add_parser("mcp", help="Run the safe offline stdio MCP server (no headless platform writes).")
 

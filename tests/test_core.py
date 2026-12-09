@@ -263,7 +263,9 @@ class TestRouterBriefAndImport(unittest.TestCase):
 class TestDemoServerHTTP(unittest.TestCase):
     def setUp(self) -> None:
         self._orig_demo = server.FORCE_DEMO_MODE
+        self._orig_profile = server.DEMO_PROFILE
         server.FORCE_DEMO_MODE = True
+        server.DEMO_PROFILE = "default"
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.WorkbenchHandler)
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -274,6 +276,7 @@ class TestDemoServerHTTP(unittest.TestCase):
         self.httpd.shutdown()
         self.httpd.server_close()
         server.FORCE_DEMO_MODE = self._orig_demo
+        server.DEMO_PROFILE = self._orig_profile
 
     def _get(self, path: str) -> tuple[int, dict[str, str], bytes]:
         with self.opener.open(f"http://127.0.0.1:{self.port}{path}", timeout=5) as resp:
@@ -285,6 +288,7 @@ class TestDemoServerHTTP(unittest.TestCase):
         hlth = json.loads(raw_h.decode("utf-8"))
         self.assertTrue(hlth["ok"])
         self.assertTrue(hlth["demo_mode"])
+        self.assertEqual(hlth["demo_profile"], "default")
 
         st_pre, _, raw_pre = self._get("/api/presets")
         self.assertEqual(st_pre, 200)
@@ -373,6 +377,57 @@ class TestDemoServerHTTP(unittest.TestCase):
                 self.opener.open(req, timeout=5)
             self.assertEqual(ctx.exception.code, 403)
             ctx.exception.close()
+
+    def test_demo_profile_switching(self) -> None:
+        def post_profile(prof: str) -> tuple[int, dict[str, object]]:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}/api/demo/profile",
+                data=json.dumps({"profile": prof}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.opener.open(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+
+        st_cb, body_cb = post_profile("crossborder")
+        self.assertEqual(st_cb, 200)
+        self.assertEqual(body_cb["demo_profile"], "crossborder")
+
+        _, _, raw_ov_cb = self._get("/api/overview")
+        ov_cb = json.loads(raw_ov_cb.decode("utf-8"))
+        self.assertEqual(ov_cb["demo_profile"], "crossborder")
+        self.assertEqual(ov_cb["total_items"], 42)
+
+        _, _, raw_ws_cb = self._get("/api/workspaces")
+        ws_cb = json.loads(raw_ws_cb.decode("utf-8"))
+        self.assertEqual(ws_cb["active"], "dtc-us-flagship")
+
+        _, _, raw_md_cb = self._get("/api/export/report?format=md")
+        self.assertIn("AeroBrew", raw_md_cb.decode("utf-8"))
+
+        st_mcn, body_mcn = post_profile("mcn")
+        self.assertEqual(st_mcn, 200)
+        self.assertEqual(body_mcn["demo_profile"], "mcn")
+
+        _, _, raw_ov_mcn = self._get("/api/overview")
+        ov_mcn = json.loads(raw_ov_mcn.decode("utf-8"))
+        self.assertEqual(ov_mcn["demo_profile"], "mcn")
+        self.assertEqual(ov_mcn["total_items"], 128)
+
+        _, _, raw_ws_mcn = self._get("/api/workspaces")
+        ws_mcn = json.loads(raw_ws_mcn.decode("utf-8"))
+        self.assertEqual(ws_mcn["active"], "mcn-hq")
+
+        req_bad = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/demo/profile",
+            data=json.dumps({"profile": "unknown_xyz"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.opener.open(req_bad, timeout=5)
+        self.assertEqual(ctx.exception.code, 400)
+        ctx.exception.close()
 
 
 class TestWorkspacesAndTemplates(unittest.TestCase):

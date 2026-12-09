@@ -107,7 +107,10 @@ social-ops-agent/
 
 # Or launch sanitized read-only Client Showcase Demo (zero setup required)
 ./start.sh --demo
+./start.sh --demo --demo-profile crossborder   # 跨境电商出海场景
+./start.sh --demo --demo-profile mcn           # MCN 矩阵代运营场景
 ```
+> B2B 客户演示脚本与商业授权交付话术详见 [docs/CLIENT_DEMO_PLAYBOOK.md](docs/CLIENT_DEMO_PLAYBOOK.md)。
 Open `http://127.0.0.1:8787` and finish onboarding in **「策略与通知中心 → 开箱体检与账号向导」**.
 
 ### Option B: Docker Compose

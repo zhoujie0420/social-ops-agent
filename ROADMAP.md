@@ -12,6 +12,7 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.0**: Docker `HEALTHCHECK` & `GET /health`, `core.__version__` + `agent_cli.py version`, deterministic Guardrails Auto-Fix (`guardrails.auto_fix_content` + `POST /api/compliance/autofix`), and workspace custom style presets (`workspace_templates.json`, `/api/presets`).
 - [x] **v1.1**: Router test isolation fix, MCP `resources/list` & `resources/read` for policies/schemas/`SKILL.md`, subprocess stdio framing verification, and Studio Brand Presets UI.
 - [x] **v1.2**: 14-day engagement trend sparkline (`get_trend_series`), date-range filtering on `/api/export/report` + Calendar `仅导出本月` toggle, and Creator Studio one-click 3-platform compliance autofix (`router.autofix_task_bundle` + `POST /api/router/autofix-task`).
+- [x] **v1.2.1**: Commercial industry demo profiles (`default`, `crossborder`, `mcn`) via `--demo-profile` & live UI switcher (`POST /api/demo/profile`), plus B2B [docs/CLIENT_DEMO_PLAYBOOK.md](docs/CLIENT_DEMO_PLAYBOOK.md).
 
 ## Upcoming Maintenance Backlog
 - [ ] **v1.3 — Creator Studio Inline Brand Preset Binding**: Allow selecting and applying saved Brand Presets directly inside `一鱼三吃创作台` before dispatching to X and Xiaohongshu Studios.

@@ -11,10 +11,12 @@ fi
 
 IS_DEMO=0
 for arg in "$@"; do
-  if [ "$arg" = "--demo" ]; then
-    IS_DEMO=1
-    break
-  fi
+  case "$arg" in
+    --demo|--demo-profile|--demo-profile=*)
+      IS_DEMO=1
+      break
+      ;;
+  esac
 done
 
 if [ "$IS_DEMO" -eq 0 ] && [ ! -f "config/accounts.local.yaml" ] && [ -f "config/accounts.example.yaml" ]; then

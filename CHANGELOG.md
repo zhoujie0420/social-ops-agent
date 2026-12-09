@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.2.1] - 2026-12-09
+- Added commercial industry demo profiles (`default`, `crossborder`, `mcn`) in `core/demo_profiles.py` with bespoke SVG cards, 14-day trends, multi-workspace lists, calendars, and `--demo-profile` CLI flag (`agent_cli.py serve`, `start.sh`).
+- Added live in-UI demo profile switching (`POST /api/demo/profile` + topbar `#demo-profile-select` dropdown) so presenters can switch scenarios without restarting.
+- Added B2B sales & onboarding guide [docs/CLIENT_DEMO_PLAYBOOK.md](docs/CLIENT_DEMO_PLAYBOOK.md) covering 10-minute client demo choreography, MCN vs. Cross-Border pitches, Q&A, and commercial licensing tiers.
+
 ## [1.2.0] - 2026-12-09
 - Added 14-day engagement trend aggregation (`state_db.get_trend_series`) and an interactive SVG Trend Sparkline card in Overview with 7-day WoW delta badge.
 - Added date-range filtering (`start` / `end`) to `state_db.list_calendar_items`, `state_db.export_report`, `GET /api/export/report`, plus a `仅导出本月` toggle in the Content Calendar view.

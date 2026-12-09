@@ -94,7 +94,19 @@ function renderOverview() {
   const isDemo = Boolean(state.setupStatus?.demo_mode || d.demo_mode);
   document.getElementById("demo-badge").classList.toggle("hidden", !isDemo);
   document.getElementById("live-badge").classList.toggle("hidden", isDemo);
-  document.getElementById("live-badge").classList.toggle("hidden", d.demo_mode);
+
+  const profSel = document.getElementById("demo-profile-select");
+  if (profSel) {
+    const profiles = d.demo_profiles || [];
+    const showSel = isDemo && Array.isArray(profiles) && profiles.length > 0;
+    profSel.classList.toggle("hidden", !showSel);
+    if (showSel) {
+      profSel.innerHTML = profiles
+        .map((p) => `<option value="${esc(p.id)}">场景：${esc(p.label)}</option>`)
+        .join("");
+      profSel.value = d.demo_profile || "default";
+    }
+  }
 
   const xSnap = d.snapshots.x || {};
   const xhs = d.xhs_latest || {};
@@ -1973,6 +1985,24 @@ async function loadAll() {
     renderCreatorTask(state.tasks[0]);
   }
 }
+
+document.getElementById("demo-profile-select")?.addEventListener("change", async (e) => {
+  const profile = e.target.value;
+  try {
+    const res = await api("/api/demo/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile }),
+    });
+    state.selectedEp = null;
+    state.currentTask = null;
+    await loadAll();
+    const hit = (res.demo_profiles || []).find((p) => p.id === res.demo_profile);
+    showToast(`🎭 已切换演示场景：${hit ? hit.label : profile}`);
+  } catch (err) {
+    showToast(`切换演示场景失败：${err.message}`);
+  }
+});
 
 initTheme();
 loadAll().catch((err) => showToast(`加载失败：${err.message}`));
