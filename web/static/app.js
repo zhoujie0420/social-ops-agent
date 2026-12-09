@@ -27,7 +27,7 @@ const state = {
 
 const VIEW_TITLES = {
   overview: "总览看板",
-  creator: "内容创作台",
+  creator: "创作台",
   studio: "视觉审阅工坊",
   calendar: "排期与周报",
   settings: "配置与风控",
