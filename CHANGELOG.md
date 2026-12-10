@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.5.0] - 2026-12-10
+- Added masked Notification Delivery Audit Log (`notification_logs` SQLite table, `state_db.log_notification_delivery`, `state_db.list_notification_logs`, `GET /api/notify/history`, plus demo audit receipts) and rendered the delivery timeline inside Settings (`#notify-history-list`).
+- Added Pre-Publish Account & CLI Readiness Diagnostics (`ego_browser_ready`, `douyin_cli_ready`, and 3-platform `readiness` items) in `/api/setup/status` and Setup status pills.
+
 ## [1.4.0] - 2026-12-09
 - Streamlined Workbench sidebar navigation from 7 tabs down to 5 clear pillars (`总览看板` / `内容创作台` / `视觉审阅工坊` / `排期与周报` / `配置与风控`).
 - Merged Hot-Topic Radar into Creator Studio as a 1-click clickable topic inspiration bar (`#cr-radar-box`), added a visual 3-step pipeline (`① 定选题与模式` → `② 三端内容与合规` → `③ 出图分发与排期`), unified engine mode toggle (`$0` Subscription vs. BYOK API), collapsible task history drawer, and organized the delivery bar with a secondary `更多 ▾` menu.

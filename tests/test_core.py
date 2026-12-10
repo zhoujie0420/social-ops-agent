@@ -154,8 +154,11 @@ class TestNotifierConfig(unittest.TestCase):
     def test_save_preserves_blank_secret_and_dry_run(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp_cfg = Path(td) / "accounts.local.yaml"
+            tmp_db = Path(td) / "notify_test.db"
             orig_path = notifier.LOCAL_CONFIG_PATH
+            orig_db = state_db.DEFAULT_DB_PATH
             notifier.LOCAL_CONFIG_PATH = tmp_cfg
+            state_db.DEFAULT_DB_PATH = tmp_db
             try:
                 notifier.save_notification_config(
                     enabled=True,
@@ -172,8 +175,15 @@ class TestNotifierConfig(unittest.TestCase):
                 res = notifier.send_notification("Unit Test Title", "Unit Test Body", dry_run=True)
                 self.assertTrue(res["dry_run"])
                 self.assertIn("feishu#1", res["configured_channels"])
+
+                logs = state_db.list_notification_logs(db_path=tmp_db)
+                self.assertEqual(len(logs), 1)
+                self.assertEqual(logs[0]["channel"], "feishu#1")
+                self.assertEqual(logs[0]["status"], "dry_run")
+                self.assertNotIn("example.invalid", json.dumps(logs))
             finally:
                 notifier.LOCAL_CONFIG_PATH = orig_path
+                state_db.DEFAULT_DB_PATH = orig_db
 
 
 class TestRouterBriefAndImport(unittest.TestCase):
@@ -347,6 +357,16 @@ class TestDemoServerHTTP(unittest.TestCase):
         self.assertEqual(st_ws, 200)
         ws = json.loads(raw_ws.decode("utf-8"))
         self.assertGreaterEqual(len(ws["workspaces"]), 3)
+
+        st_su, _, raw_su = self._get("/api/setup/status")
+        self.assertEqual(st_su, 200)
+        su = json.loads(raw_su.decode("utf-8"))
+        self.assertEqual(len(su["readiness"]), 3)
+
+        st_nh, _, raw_nh = self._get("/api/notify/history")
+        self.assertEqual(st_nh, 200)
+        nh = json.loads(raw_nh.decode("utf-8"))
+        self.assertGreaterEqual(len(nh["history"]), 2)
 
         st_tpl, _, raw_tpl = self._get("/api/templates")
         self.assertEqual(st_tpl, 200)

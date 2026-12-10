@@ -264,6 +264,31 @@ def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str,
             ok, code, resp = _post_json(url, payload)
             results.append({"channel": f"dingtalk#{idx}", "ok": ok, "http_status": code, "response": resp})
 
+    # Record sanitized delivery audit rows without storing secrets or URLs.
+    try:
+        from core import state_db  # noqa: WPS433
+
+        for r in results:
+            if dry_run:
+                row_status = "dry_run"
+                detail = "dry-run preview"
+            elif r.get("ok"):
+                row_status = "ok"
+                detail = f"HTTP {r.get('http_status', 200)}"
+            else:
+                row_status = "error"
+                detail = str(r.get("error") or r.get("response") or f"HTTP {r.get('http_status', 0)}")[:160]
+            state_db.log_notification_delivery(
+                channel=str(r.get("channel") or "unknown"),
+                title=title,
+                status=row_status,
+                http_status=r.get("http_status"),
+                dry_run=dry_run,
+                detail=detail,
+            )
+    except Exception:
+        pass
+
     return {
         "dry_run": dry_run,
         "notification_enabled_in_config": cfg["enabled"],

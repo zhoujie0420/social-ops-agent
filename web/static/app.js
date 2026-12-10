@@ -1141,15 +1141,23 @@ function renderSetupStatus() {
     ["无头 Chrome", s.chrome_ready, "可出图", "未找到"],
     ["Remotion 引擎", s.remotion_ready, "已安装", "未安装"],
     ["Edge-TTS 配音", s.douyin_venv_ready, "就绪", "未就绪"],
+    ["本地浏览器 CLI", s.ego_browser_ready, "已就绪", "未安装"],
+    ["抖音开放 CLI", s.douyin_cli_ready, "已就绪", "未安装"],
     ["推送渠道", s.notify_configured, "已配置", "未配置"],
     ["创作引擎", s.llm_configured, "BYOK+订阅", "仅订阅 $0"],
   ];
+  const readinessHtml = (s.readiness || []).map((r) => `
+    <div class="setup-pill" title="${esc(r.hint || "")}">
+      <div class="setup-pill-title">${esc(r.label)} · <code>${esc(r.account || "-")}</code></div>
+      <div class="setup-pill-state ${r.ready ? "text-ok" : "text-warn"}">${r.ready ? "✅ 发布环境就绪" : "⚠ " + esc(r.hint || "待检查")}</div>
+    </div>
+  `).join("");
   document.getElementById("setup-pills").innerHTML = items.map(([label, ok, yesTxt, noTxt]) => `
     <div class="setup-pill">
       <div class="setup-pill-title">${label}</div>
       <div class="setup-pill-state ${ok ? "text-ok" : "text-warn"}">${ok ? "✅ " + yesTxt : "○ " + noTxt}</div>
     </div>
-  `).join("");
+  `).join("") + readinessHtml;
 
   const acc = s.accounts || {};
   document.getElementById("acc-browser-profile").value = acc.browser_profile || "Profile 2";
@@ -1212,6 +1220,26 @@ function renderNotifyStatus(status) {
       </div>
     </div>
   `).join("");
+
+  const histEl = document.getElementById("notify-history-list");
+  if (histEl) {
+    const hist = status.history || [];
+    histEl.innerHTML = hist.length
+      ? hist.map((h) => {
+          const stCls = h.status === "ok" ? "badge-ok" : h.status === "dry_run" ? "badge-info" : "badge-err";
+          return `
+            <div class="task-row">
+              <div>
+                <span class="badge">${esc(h.channel)}</span>
+                <strong>${esc(h.title)}</strong>
+                <span class="text-muted"> · ${esc((h.sent_at || "").replace("T", " ").slice(0, 19))}</span>
+              </div>
+              <span class="badge ${stCls}">${esc(h.status)}${h.detail ? ` (${esc(h.detail)})` : ""}</span>
+            </div>
+          `;
+        }).join("")
+      : `<div class="empty-state">暂无推送审计记录，点击上方测试按钮或从创作台推送后将自动记录</div>`;
+  }
 }
 
 document.getElementById("btn-not-save").addEventListener("click", async () => {
@@ -1254,6 +1282,10 @@ async function sendTestNotification(dryRun) {
   const pre = document.getElementById("not-output");
   pre.classList.remove("hidden");
   pre.textContent = JSON.stringify(res, null, 2);
+  try {
+    const st = await api("/api/notify/status");
+    renderNotifyStatus(st);
+  } catch (_) {}
   showToast(dryRun ? "Dry-Run 预览已生成" : "推送请求已发出");
 }
 

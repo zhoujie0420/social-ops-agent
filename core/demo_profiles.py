@@ -875,3 +875,24 @@ def get_demo_tasks(profile: str = "default") -> list[dict[str, Any]]:
             },
         }
     ]
+
+
+def get_demo_notify_history(profile: str = "default") -> list[dict[str, Any]]:
+    prof = normalize_profile(profile)
+    if prof == "crossborder":
+        return [
+            {"id": 3, "sent_at": "2026-12-09T10:15:00+08:00", "channel": "feishu#1", "title": "[AeroBrew] Q4 便携咖啡机三端包待审", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
+            {"id": 2, "sent_at": "2026-12-08T19:40:00+08:00", "channel": "wework#1", "title": "[AeroBrew] 小红书测品对比卡片渲染完成", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
+            {"id": 1, "sent_at": "2026-12-08T11:00:00+08:00", "channel": "feishu#1", "title": "[Demo] 跨境工作区干跑预览测试", "status": "dry_run", "http_status": None, "dry_run": True, "detail": "dry-run preview"},
+        ]
+    if prof == "mcn":
+        return [
+            {"id": 3, "sent_at": "2026-12-09T11:20:00+08:00", "channel": "feishu#1", "title": "[甲方A·护肤] 本周 3 篇高收藏方案请确认", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
+            {"id": 2, "sent_at": "2026-12-08T18:10:00+08:00", "channel": "wework#1", "title": "[星火 MCN] 12 月第 1 周甲方归因战报已生成", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
+            {"id": 1, "sent_at": "2026-12-08T09:30:00+08:00", "channel": "feishu#1", "title": "[甲方B·咖啡] 早八短视频分镜干跑校验", "status": "dry_run", "http_status": None, "dry_run": True, "detail": "dry-run preview"},
+        ]
+    return [
+        {"id": 3, "sent_at": "2026-12-09T09:30:00+08:00", "channel": "feishu#1", "title": "[social-ops-agent] 一鱼三吃三端成品已就绪", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
+        {"id": 2, "sent_at": "2026-12-08T21:15:00+08:00", "channel": "feishu#1", "title": "[social-ops-agent] 每日 X 草稿 + 小红书封面图已生成", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
+        {"id": 1, "sent_at": "2026-12-08T10:00:00+08:00", "channel": "feishu#1", "title": "[social-ops-agent] 工作台干跑测试推送", "status": "dry_run", "http_status": None, "dry_run": True, "detail": "dry-run preview"},
+    ]

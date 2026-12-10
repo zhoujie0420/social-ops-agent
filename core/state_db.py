@@ -67,6 +67,17 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             added_at TEXT,
             PRIMARY KEY(platform, target_url)
         );
+
+        CREATE TABLE IF NOT EXISTS notification_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sent_at TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL,
+            http_status INTEGER,
+            dry_run INTEGER DEFAULT 0,
+            detail TEXT
+        );
         """
     )
     conn.commit()
@@ -722,6 +733,74 @@ def delete_content_item(item_id: int, db_path: Path | None = None) -> bool:
         return cur.rowcount > 0
     finally:
         conn.close()
+
+
+def log_notification_delivery(
+    channel: str,
+    title: str,
+    status: str,
+    http_status: int | None = None,
+    dry_run: bool = False,
+    detail: str = "",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Persist a sanitized notification delivery audit row without storing raw secrets/URLs."""
+    sent_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    clean_channel = str(channel or "unknown").strip()[:40]
+    clean_title = str(title or "").strip()[:120]
+    clean_status = str(status or "unknown").strip()[:24]
+    clean_detail = re.sub(r"https?://\S+", "[redacted-url]", str(detail or "").strip())[:200]
+    dry_flag = 1 if dry_run else 0
+
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO notification_logs (sent_at, channel, title, status, http_status, dry_run, detail)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (sent_at, clean_channel, clean_title, clean_status, http_status, dry_flag, clean_detail),
+        )
+        row_id = cur.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "id": row_id,
+        "sent_at": sent_at,
+        "channel": clean_channel,
+        "title": clean_title,
+        "status": clean_status,
+        "http_status": http_status,
+        "dry_run": bool(dry_flag),
+        "detail": clean_detail,
+    }
+
+
+def list_notification_logs(limit: int = 20, db_path: Path | None = None) -> list[dict[str, Any]]:
+    """Return recent masked notification delivery audit records (newest first)."""
+    clean_limit = max(1, min(int(limit or 20), 100))
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, sent_at, channel, title, status, http_status, dry_run, detail
+            FROM notification_logs
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (clean_limit,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    out = []
+    for r in rows:
+        item = dict(r)
+        item["dry_run"] = bool(item.get("dry_run"))
+        out.append(item)
+    return out
 
 
 def export_report(

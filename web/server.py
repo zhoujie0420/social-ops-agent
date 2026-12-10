@@ -232,8 +232,18 @@ def _is_chrome_ready() -> bool:
         return False
 
 
+def _is_cli_ready(cmd: str) -> bool:
+    return shutil.which(cmd) is not None or (Path.home() / ".local" / "bin" / cmd).is_file()
+
+
+def _is_configured_identity(val: str) -> bool:
+    clean = (val or "").strip()
+    return bool(clean) and not clean.startswith("<") and clean != "@your_handle"
+
+
 def _get_setup_status_payload() -> dict[str, Any]:
     if FORCE_DEMO_MODE:
+        demo_handle = demo_profiles.get_demo_handle(DEMO_PROFILE)
         return {
             "demo_mode": True,
             "accounts_local_exists": True,
@@ -241,29 +251,69 @@ def _get_setup_status_payload() -> dict[str, Any]:
             "remotion_ready": True,
             "douyin_venv_ready": True,
             "ffprobe_ready": True,
+            "ego_browser_ready": True,
+            "douyin_cli_ready": True,
             "notify_configured": True,
             "llm_configured": True,
             "accounts": {
                 "browser_profile": "Profile 2",
-                "x_handle": demo_profiles.get_demo_handle(DEMO_PROFILE),
+                "x_handle": demo_handle,
                 "xhs_name": "AI日常观察室",
                 "douyin_name": "AI实测实验室",
             },
+            "readiness": [
+                {"platform": "x", "label": "X (Twitter)", "account": demo_handle, "ready": True, "hint": "Read-Only + Chrome/ego-browser 就绪"},
+                {"platform": "xiaohongshu", "label": "小红书", "account": "AI日常观察室", "ready": True, "hint": "真实浏览器 Profile 2 + 出图就绪"},
+                {"platform": "douyin", "label": "抖音", "account": "AI实测实验室", "ready": True, "hint": "douyin-open-cli + Remotion 就绪"},
+            ],
         }
 
     notify = _get_notify_status_payload()
     llm = router.get_llm_status()
     notify_ready = any(v.get("configured") for v in notify.get("channels", {}).values())
+    accounts = _parse_accounts_yaml(LOCAL_CONFIG_PATH)
+    ego_ok = _is_cli_ready("ego-browser")
+    dy_cli_ok = _is_cli_ready("douyin-open-cli")
+    chrome_ok = _is_chrome_ready()
+    remotion_ok = (REPO_ROOT / "platforms" / "douyin" / "video-engine" / "node_modules" / ".bin" / "remotion").exists()
+    x_ok = _is_configured_identity(accounts.get("x_handle", "")) and (ego_ok or chrome_ok)
+    xhs_ok = _is_configured_identity(accounts.get("xhs_name", "")) and (ego_ok or chrome_ok)
+    dy_ok = _is_configured_identity(accounts.get("douyin_name", "")) and (dy_cli_ok or remotion_ok)
     return {
         "demo_mode": False,
         "accounts_local_exists": LOCAL_CONFIG_PATH.exists(),
-        "chrome_ready": _is_chrome_ready(),
-        "remotion_ready": (REPO_ROOT / "platforms" / "douyin" / "video-engine" / "node_modules" / ".bin" / "remotion").exists(),
+        "chrome_ready": chrome_ok,
+        "remotion_ready": remotion_ok,
         "douyin_venv_ready": (RUNTIME_ROOT / "douyin" / ".venv" / "bin" / "python").exists(),
         "ffprobe_ready": shutil.which("ffprobe") is not None,
+        "ego_browser_ready": ego_ok,
+        "douyin_cli_ready": dy_cli_ok,
         "notify_configured": notify_ready,
         "llm_configured": bool(llm.get("configured")),
-        "accounts": _parse_accounts_yaml(LOCAL_CONFIG_PATH),
+        "accounts": accounts,
+        "readiness": [
+            {
+                "platform": "x",
+                "label": "X (Twitter)",
+                "account": accounts.get("x_handle", ""),
+                "ready": x_ok,
+                "hint": "账号与浏览器环境就绪" if x_ok else "请绑定 x_handle 并确认 ego-browser / Chrome 可用",
+            },
+            {
+                "platform": "xiaohongshu",
+                "label": "小红书",
+                "account": accounts.get("xhs_name", ""),
+                "ready": xhs_ok,
+                "hint": "账号与出图环境就绪" if xhs_ok else "请绑定小红书昵称并确认浏览器 Profile",
+            },
+            {
+                "platform": "douyin",
+                "label": "抖音",
+                "account": accounts.get("douyin_name", ""),
+                "ready": dy_ok,
+                "hint": "douyin-open-cli / Remotion 就绪" if dy_ok else "请绑定抖音昵称并检查 douyin-open-cli",
+            },
+        ],
     }
 
 
@@ -528,7 +578,9 @@ def _run_douyin_render_job(job_id: str, ep_id: str, voice: str, rate: str = "+28
 
 def _get_notify_status_payload() -> dict[str, Any]:
     if FORCE_DEMO_MODE:
-        return _demo_notify_status_payload()
+        demo_res = _demo_notify_status_payload()
+        demo_res["history"] = demo_profiles.get_demo_notify_history(DEMO_PROFILE)
+        return demo_res
     cfg = notifier.load_notification_config()
     ch = cfg["channels"]
 
@@ -563,6 +615,7 @@ def _get_notify_status_payload() -> dict[str, Any]:
                 "masked": [_mask_secret(u) for u in ding_urls],
             },
         },
+        "history": state_db.list_notification_logs(limit=15),
     }
 
 
@@ -783,6 +836,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, {p: guardrails.load_policy(p) for p in ALLOWED_PLATFORMS})
         elif path == "/api/notify/status":
             self._send_json(200, _get_notify_status_payload())
+        elif path == "/api/notify/history":
+            hist = demo_profiles.get_demo_notify_history(DEMO_PROFILE) if FORCE_DEMO_MODE else state_db.list_notification_logs(limit=25)
+            self._send_json(200, {"history": hist})
         elif path == "/api/llm/status":
             self._send_json(200, _demo_llm_status_payload() if FORCE_DEMO_MODE else router.get_llm_status())
         elif path == "/api/tasks":
