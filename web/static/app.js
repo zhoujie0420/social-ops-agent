@@ -51,11 +51,50 @@ function showToast(msg) {
 
 async function api(url, opts = {}) {
   const res = await fetch(url, opts);
-  const data = await res.json();
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    data = {};
+  }
   if (!res.ok) {
     throw new Error(data.error || `HTTP ${res.status}`);
   }
   return data;
+}
+
+async function copyToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  const ok = document.execCommand("copy");
+  ta.remove();
+  if (!ok) {
+    throw new Error("浏览器不允许自动复制，请手动选择文本");
+  }
+}
+
+async function refreshNotifyAudit() {
+  try {
+    const st = await api("/api/notify/status");
+    renderNotifyStatus(st);
+  } catch (_) {}
+}
+
+function showPushOutcomeToast(res) {
+  if (res?.skipped_disabled) {
+    showToast("⚠️ 推送开关已关闭：请在「配置与风控」中开启 Webhook 通知开关");
+    return;
+  }
+  showToast(res?.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
 }
 
 // Theme
@@ -311,6 +350,7 @@ function renderDrafts() {
   document.getElementById("x-edit-note").value = xd.desk_note || xd.cn_note || "";
   document.getElementById("x-edit-metrics").value = JSON.stringify(xd.card_metrics || [], null, 2);
   renderSkinSwatches();
+  renderDraftHistorySelect("x-history-select", d.x.history || []);
 
   const xImg = document.getElementById("x-card-img");
   const xEmpty = document.getElementById("x-card-empty");
@@ -333,6 +373,7 @@ function renderDrafts() {
   document.getElementById("xhs-edit-tags").value = (xhsD.hashtags || []).join(" ");
   document.getElementById("xhs-edit-slides").value = (xhsD.slides || []).join("\n");
   updateXhsTitleCounter();
+  renderDraftHistorySelect("xhs-history-select", d.xiaohongshu.history || []);
 
   const cd = d.xiaohongshu.cooldowns || {};
   document.getElementById("xhs-cooldown-banner").innerHTML =
@@ -363,14 +404,53 @@ function renderDrafts() {
   // 3. Douyin Studio
   const eps = d.douyin.episodes || [];
   const sel = document.getElementById("douyin-ep-select");
-  sel.innerHTML = eps.map((ep) => `<option value="${esc(ep.id)}">${esc(ep.id)} · ${esc((ep.title || "").slice(0, 22))}</option>`).join("");
+  sel.innerHTML = eps.length
+    ? eps.map((ep) => `<option value="${esc(ep.id)}">${esc(ep.id)} · ${esc((ep.title || "").slice(0, 22))}</option>`).join("")
+    : `<option value="">暂无期次（点击「新建一期」）</option>`;
   if (eps.length) {
     if (!state.selectedEp || !eps.some((e) => e.id === state.selectedEp)) {
       state.selectedEp = (eps.find((e) => e.video_url) || eps[0]).id;
     }
     sel.value = state.selectedEp;
     renderDouyinEpisode(state.selectedEp);
+  } else {
+    state.selectedEp = null;
+    clearDouyinEpisodeView();
   }
+}
+
+function renderDraftHistorySelect(selectId, history) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  if (!history || !history.length) {
+    sel.innerHTML = `<option value="">暂无历史快照（保存/分发时自动备份）</option>`;
+    return;
+  }
+  sel.innerHTML = history
+    .map((h) => {
+      const ts = (h.saved_at || "").replace("T", " ").slice(5, 16);
+      return `<option value="${esc(h.version_id)}">${esc(ts)} · ${esc((h.label || h.version_id).slice(0, 26))}</option>`;
+    })
+    .join("");
+}
+
+function clearDouyinEpisodeView() {
+  const videoEl = document.getElementById("dy-video-player");
+  videoEl.removeAttribute("src");
+  videoEl.classList.add("hidden");
+  document.getElementById("dy-video-empty").classList.remove("hidden");
+  document.getElementById("dy-cover-img").classList.add("hidden");
+  document.getElementById("dy-preview-img").classList.add("hidden");
+  document.getElementById("dy-edit-title").value = "";
+  document.getElementById("dy-edit-cover1").value = "";
+  document.getElementById("dy-edit-cover2").value = "";
+  document.getElementById("dy-edit-voice").value = "zh-CN-XiaoxiaoNeural";
+  document.getElementById("dy-edit-rate").value = "+28%";
+  document.getElementById("dy-edit-theme").value = "dark";
+  document.getElementById("dy-compare-enabled").checked = false;
+  toggleCompareFields();
+  document.getElementById("dy-beats-list").innerHTML = `<div class="empty-state">当前工作区暂无抖音脚本，点击上方「＋ 新建一期」创建</div>`;
+  updateDouyinDurationEstimate();
 }
 
 function updateXhsTitleCounter() {
@@ -652,44 +732,102 @@ document.getElementById("btn-x-render").addEventListener("click", async () => {
 document.getElementById("btn-x-copy").addEventListener("click", async () => {
   const text = document.getElementById("x-edit-main").value.trim() || state.drafts?.x?.drafts_md || "";
   if (!text) return showToast("暂无草稿可复制");
-  await navigator.clipboard.writeText(text);
-  showToast("✅ 已复制纯英文主贴到剪贴板");
+  try {
+    await copyToClipboard(text);
+    showToast("✅ 已复制纯英文主贴到剪贴板");
+  } catch (err) {
+    showToast(`复制失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-x-check").addEventListener("click", async () => {
-  const mainBody = document.getElementById("x-edit-main").value.trim();
-  const res = await api("/api/compliance/check", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform: "x", body: mainBody }),
-  });
-  const el = document.getElementById("x-compliance-banner");
-  el.classList.remove("hidden", "banner-ok", "banner-err");
-  el.classList.add(res.passed ? "banner-ok" : "banner-err");
-  el.textContent = res.passed ? "✅ 主贴文案通过 X 纯英文无标签合规校验！" : `❌ 校验未通过：${res.errors.join("；")}`;
+  try {
+    const headline = document.getElementById("x-edit-headline").value.trim();
+    const mainBody = document.getElementById("x-edit-main").value.trim();
+    const res = await api("/api/compliance/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "x", title: headline, body: mainBody }),
+    });
+    const el = document.getElementById("x-compliance-banner");
+    el.classList.remove("hidden", "banner-ok", "banner-err");
+    el.classList.add(res.passed ? "banner-ok" : "banner-err");
+    el.textContent = res.passed ? "✅ 主贴文案通过 X 纯英文无标签合规校验！" : `❌ 校验未通过：${res.errors.join("；")}`;
+  } catch (err) {
+    showToast(`校验失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-x-autofix")?.addEventListener("click", async () => {
+  try {
+    const headline = document.getElementById("x-edit-headline").value.trim();
+    const mainBody = document.getElementById("x-edit-main").value.trim();
+    const res = await api("/api/compliance/autofix", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "x", title: headline, body: mainBody, is_reply: false }),
+    });
+    document.getElementById("x-edit-headline").value = res.title || "";
+    document.getElementById("x-edit-main").value = res.body || "";
+    const comp = res.compliance || { passed: false, errors: [] };
+    const el = document.getElementById("x-compliance-banner");
+    el.classList.remove("hidden", "banner-ok", "banner-err");
+    el.classList.add(comp.passed ? "banner-ok" : "banner-err");
+    el.textContent = comp.passed
+      ? `✅ 已一键净化并通过 X 合规校验${res.changes?.length ? `（${res.changes.join("；")}）` : ""}`
+      : `⚠️ 已净化部分规则，剩余错误：${(comp.errors || []).join("；")}`;
+    showToast("✨ 已运行 X 文案一键净化");
+  } catch (err) {
+    showToast(`净化失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-x-push").addEventListener("click", async () => {
   const body = document.getElementById("x-edit-main").value.trim() || state.drafts?.x?.drafts_md || "";
   if (!body) return showToast("暂无草稿可推送");
-  const res = await api("/api/notify/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: "[social-ops-agent] X 草稿推送", body, dry_run: false }),
-  });
-  showToast(res.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
+  try {
+    const res = await api("/api/notify/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "[social-ops-agent] X 草稿推送", body, dry_run: false }),
+    });
+    await refreshNotifyAudit();
+    showPushOutcomeToast(res);
+  } catch (err) {
+    showToast(`推送失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-x-mark").addEventListener("click", async () => {
-  const mainBody = document.getElementById("x-edit-main").value.trim();
-  const headline = document.getElementById("x-edit-headline").value.trim();
-  await api("/api/studio/mark-published", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform: "x", title: headline || mainBody.slice(0, 60), format_id: "main_post" }),
-  });
-  await loadAll();
-  showToast("✅ 已记录 X 发布并同步至 state.db 归因库");
+  try {
+    const mainBody = document.getElementById("x-edit-main").value.trim();
+    const headline = document.getElementById("x-edit-headline").value.trim();
+    await api("/api/studio/mark-published", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "x", title: headline || mainBody.slice(0, 60), format_id: "main_post" }),
+    });
+    await loadAll();
+    showToast("✅ 已记录 X 发布并同步至 state.db 归因库");
+  } catch (err) {
+    showToast(`标记失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-x-rollback")?.addEventListener("click", async () => {
+  const versionId = document.getElementById("x-history-select")?.value || "";
+  if (!versionId) return showToast("暂无可回滚的 X 草稿历史版本");
+  try {
+    await api("/api/studio/x/rollback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version_id: versionId }),
+    });
+    await loadAll();
+    showToast(`⏪ 已回滚 X 草稿至 ${versionId}`);
+  } catch (err) {
+    showToast(`回滚失败：${err.message}`);
+  }
 });
 
 // Xiaohongshu Studio Actions
@@ -727,9 +865,13 @@ document.getElementById("btn-xhs-live-preview").addEventListener("click", async 
 });
 
 document.getElementById("btn-xhs-save").addEventListener("click", async () => {
-  await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXhsDraftForm()) });
-  await loadAll();
-  showToast("✅ 已保存小红书图文草稿");
+  try {
+    await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXhsDraftForm()) });
+    await loadAll();
+    showToast("✅ 已保存小红书图文草稿（已自动留存历史快照）");
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-xhs-render").addEventListener("click", async () => {
@@ -755,65 +897,131 @@ document.getElementById("btn-xhs-render").addEventListener("click", async () => 
 });
 
 document.getElementById("btn-xhs-check").addEventListener("click", async () => {
-  const f = collectXhsDraftForm();
-  const res = await api("/api/compliance/check", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform: "xiaohongshu", title: f.title, body: f.body, format_id: f.format_id }),
-  });
-  const el = document.getElementById("xhs-compliance-banner");
-  el.classList.remove("hidden", "banner-ok", "banner-err");
-  el.classList.add(res.passed ? "banner-ok" : "banner-err");
-  const warns = res.warnings?.length ? `（提示：${res.warnings.join("；")}）` : "";
-  el.textContent = res.passed ? `✅ 通过小红书黑话与冷却校验！${warns}` : `❌ 校验未通过：${res.errors.join("；")}${warns}`;
+  try {
+    const f = collectXhsDraftForm();
+    const res = await api("/api/compliance/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "xiaohongshu", title: f.title, body: f.body, format_id: f.format_id }),
+    });
+    const el = document.getElementById("xhs-compliance-banner");
+    el.classList.remove("hidden", "banner-ok", "banner-err");
+    el.classList.add(res.passed ? "banner-ok" : "banner-err");
+    const warns = res.warnings?.length ? `（提示：${res.warnings.join("；")}）` : "";
+    el.textContent = res.passed ? `✅ 通过小红书黑话与冷却校验！${warns}` : `❌ 校验未通过：${res.errors.join("；")}${warns}`;
+  } catch (err) {
+    showToast(`校验失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-xhs-autofix")?.addEventListener("click", async () => {
+  try {
+    const f = collectXhsDraftForm();
+    const res = await api("/api/compliance/autofix", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "xiaohongshu", title: f.title, body: f.body, format_id: f.format_id }),
+    });
+    document.getElementById("xhs-edit-title").value = res.title || "";
+    document.getElementById("xhs-edit-body").value = res.body || "";
+    updateXhsTitleCounter();
+    const comp = res.compliance || { passed: false, errors: [], warnings: [] };
+    const el = document.getElementById("xhs-compliance-banner");
+    el.classList.remove("hidden", "banner-ok", "banner-err");
+    el.classList.add(comp.passed ? "banner-ok" : "banner-err");
+    const warns = comp.warnings?.length ? `（提示：${comp.warnings.join("；")}）` : "";
+    el.textContent = comp.passed
+      ? `✅ 已一键净化并通过小红书校验！${res.changes?.length ? `（${res.changes.join("；")}）` : ""}${warns}`
+      : `⚠️ 已净化黑话/感叹号，剩余错误：${(comp.errors || []).join("；")}${warns}`;
+    showToast("✨ 已运行小红书一键净化");
+  } catch (err) {
+    showToast(`净化失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-xhs-copy").addEventListener("click", async () => {
-  const f = collectXhsDraftForm();
-  const text = `${f.title}\n\n${f.body}\n\n${f.hashtags.join(" ")}`.trim();
-  await navigator.clipboard.writeText(text);
-  showToast("✅ 已复制小红书标题与正文");
+  try {
+    const f = collectXhsDraftForm();
+    const text = `${f.title}\n\n${f.body}\n\n${f.hashtags.join(" ")}`.trim();
+    await copyToClipboard(text);
+    showToast("✅ 已复制小红书标题与正文");
+  } catch (err) {
+    showToast(`复制失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-xhs-push").addEventListener("click", async () => {
-  const f = collectXhsDraftForm();
-  const text = `【版式】${f.format_id}\n【标题】${f.title}\n\n${f.body}\n\n${f.hashtags.join(" ")}`;
-  const res = await api("/api/notify/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: `[social-ops-agent] 小红书图文就绪：${f.title}`, body: text, dry_run: false }),
-  });
-  showToast(res.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
+  try {
+    const f = collectXhsDraftForm();
+    const text = `【版式】${f.format_id}\n【标题】${f.title}\n\n${f.body}\n\n${f.hashtags.join(" ")}`;
+    const res = await api("/api/notify/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: `[social-ops-agent] 小红书图文就绪：${f.title}`, body: text, dry_run: false }),
+    });
+    await refreshNotifyAudit();
+    showPushOutcomeToast(res);
+  } catch (err) {
+    showToast(`推送失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-xhs-mark").addEventListener("click", async () => {
-  const f = collectXhsDraftForm();
-  await api("/api/studio/mark-published", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform: "xiaohongshu", title: f.title, format_id: f.format_id }),
-  });
-  await loadAll();
-  showToast("✅ 已记录小红书发布并更新版式冷却状态");
+  try {
+    const f = collectXhsDraftForm();
+    await api("/api/studio/mark-published", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "xiaohongshu", title: f.title, format_id: f.format_id }),
+    });
+    await loadAll();
+    showToast("✅ 已记录小红书发布并更新版式冷却状态");
+  } catch (err) {
+    showToast(`标记失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-xhs-rollback")?.addEventListener("click", async () => {
+  const versionId = document.getElementById("xhs-history-select")?.value || "";
+  if (!versionId) return showToast("暂无可回滚的小红书草稿历史版本");
+  try {
+    await api("/api/studio/xiaohongshu/rollback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version_id: versionId }),
+    });
+    await loadAll();
+    showToast(`⏪ 已回滚小红书草稿至 ${versionId}`);
+  } catch (err) {
+    showToast(`回滚失败：${err.message}`);
+  }
 });
 
 // Douyin Studio Actions
 document.getElementById("btn-dy-new").addEventListener("click", async () => {
-  const res = await api("/api/studio/douyin/new-episode", { method: "POST" });
-  state.selectedEp = res.episode_id;
-  await loadAll();
-  showToast(`✅ 已新建期次 ${res.episode_id}`);
+  try {
+    const res = await api("/api/studio/douyin/new-episode", { method: "POST" });
+    state.selectedEp = res.episode_id;
+    await loadAll();
+    showToast(`✅ 已新建期次 ${res.episode_id}`);
+  } catch (err) {
+    showToast(`新建失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-dy-save").addEventListener("click", async () => {
-  if (!state.selectedEp) return;
-  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(collectDouyinForm()),
-  });
-  await loadAll();
-  showToast(`✅ 已保存 ${state.selectedEp} 脚本`);
+  if (!state.selectedEp) return showToast("请先新建或选择一期脚本");
+  try {
+    await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectDouyinForm()),
+    });
+    await loadAll();
+    showToast(`✅ 已保存 ${state.selectedEp} 脚本`);
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
 });
 
 function pollDouyinRenderJob(jobId) {
@@ -849,71 +1057,139 @@ function pollDouyinRenderJob(jobId) {
 }
 
 document.getElementById("btn-dy-render").addEventListener("click", async () => {
-  if (!state.selectedEp) return;
-  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(collectDouyinForm()),
-  });
-  const jobRes = await api("/api/studio/douyin/render", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      episode_id: state.selectedEp,
-      voice: document.getElementById("dy-edit-voice").value,
-      rate: document.getElementById("dy-edit-rate").value || "+28%",
-    }),
-  });
-  pollDouyinRenderJob(jobRes.job_id);
+  if (!state.selectedEp) return showToast("请先新建或选择一期脚本");
+  try {
+    await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectDouyinForm()),
+    });
+    const jobRes = await api("/api/studio/douyin/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        episode_id: state.selectedEp,
+        voice: document.getElementById("dy-edit-voice").value,
+        rate: document.getElementById("dy-edit-rate").value || "+28%",
+      }),
+    });
+    pollDouyinRenderJob(jobRes.job_id);
+  } catch (err) {
+    showToast(`启动渲染失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-dy-check").addEventListener("click", async () => {
-  if (!state.selectedEp) return;
-  await api(`/api/studio/douyin/episode/${encodeURIComponent(state.selectedEp)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(collectDouyinForm()),
-  });
-  const res = await api("/api/compliance/check", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform: "douyin", episode_path: state.selectedEp }),
-  });
-  const el = document.getElementById("dy-compliance-banner");
-  el.classList.remove("hidden", "banner-ok", "banner-err");
-  el.classList.add(res.passed ? "banner-ok" : "banner-err");
-  const warns = res.warnings?.length ? `（提示：${res.warnings.join("；")}）` : "";
-  el.textContent = res.passed ? `✅ ${state.selectedEp} 通过抖音禁词扫描！${warns}` : `❌ 检测到风险词：${res.errors.join("；")}${warns}`;
+  if (!state.selectedEp) return showToast("请先新建或选择一期脚本");
+  try {
+    const f = collectDouyinForm();
+    const combinedBody = [
+      f.cover?.title_line1 || "",
+      f.cover?.title_line2 || "",
+      ...(f.beats || []).map((b) => `${b.headline || ""}\n${b.narration || ""}`),
+    ].join("\n");
+    const res = await api("/api/compliance/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "douyin", title: f.title, body: combinedBody }),
+    });
+    const el = document.getElementById("dy-compliance-banner");
+    el.classList.remove("hidden", "banner-ok", "banner-err");
+    el.classList.add(res.passed ? "banner-ok" : "banner-err");
+    const warns = res.warnings?.length ? `（提示：${res.warnings.join("；")}）` : "";
+    el.textContent = res.passed ? `✅ ${state.selectedEp} 通过抖音禁词扫描！${warns}` : `❌ 检测到风险词：${res.errors.join("；")}${warns}`;
+  } catch (err) {
+    showToast(`扫描失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-dy-autofix")?.addEventListener("click", async () => {
+  if (!state.selectedEp) return showToast("请先新建或选择一期脚本");
+  try {
+    const titleInput = document.getElementById("dy-edit-title");
+    const resTitle = await api("/api/compliance/autofix", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "douyin", title: titleInput.value.trim(), body: "" }),
+    });
+    titleInput.value = resTitle.title || "";
+    const changes = [...(resTitle.changes || [])];
+
+    for (const el of [...document.querySelectorAll("#dy-beats-list .beat-item")]) {
+      const hEl = el.querySelector(".dy-beat-headline");
+      const nEl = el.querySelector(".dy-beat-narration");
+      if (hEl && hEl.value.trim()) {
+        const rh = await api("/api/compliance/autofix", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ platform: "douyin", title: titleInput.value, body: hEl.value.trim() }),
+        });
+        hEl.value = rh.body || "";
+      }
+      if (nEl && nEl.value.trim()) {
+        const rn = await api("/api/compliance/autofix", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ platform: "douyin", title: titleInput.value, body: nEl.value.trim() }),
+        });
+        nEl.value = rn.body || "";
+        (rn.changes || []).forEach((c) => {
+          if (!c.startsWith("Appended required hashtags") && !changes.includes(c)) changes.push(c);
+        });
+      }
+    }
+    updateDouyinDurationEstimate();
+    const banner = document.getElementById("dy-compliance-banner");
+    banner.classList.remove("hidden", "banner-ok", "banner-err");
+    banner.classList.add("banner-ok");
+    banner.textContent = `✅ 已一键净化抖音标题与分镜口播${changes.length ? `（${changes.join("；")}）` : ""}，别忘了点击「保存脚本」`;
+    showToast("✨ 已运行抖音脚本一键净化");
+  } catch (err) {
+    showToast(`净化失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-dy-copy").addEventListener("click", async () => {
-  const f = collectDouyinForm();
-  const text = `${f.title}\n\n` + f.beats.map((b) => `[${b.id}] ${b.narration}`).join("\n");
-  await navigator.clipboard.writeText(text);
-  showToast("✅ 已复制抖音标题与口播脚本");
+  try {
+    const f = collectDouyinForm();
+    const text = `${f.title}\n\n` + f.beats.map((b) => `[${b.id}] ${b.narration}`).join("\n");
+    await copyToClipboard(text);
+    showToast("✅ 已复制抖音标题与口播脚本");
+  } catch (err) {
+    showToast(`复制失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-dy-push").addEventListener("click", async () => {
-  const f = collectDouyinForm();
-  const body = `【期次】${state.selectedEp}\n【标题】${f.title}\n\n` + f.beats.map((b) => `[${b.id}] ${b.headline}: ${b.narration}`).join("\n");
-  const res = await api("/api/notify/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: `[social-ops-agent] 抖音成片脚本：${state.selectedEp}`, body, dry_run: false }),
-  });
-  showToast(res.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
+  try {
+    const f = collectDouyinForm();
+    const body = `【期次】${state.selectedEp}\n【标题】${f.title}\n\n` + f.beats.map((b) => `[${b.id}] ${b.headline}: ${b.narration}`).join("\n");
+    const res = await api("/api/notify/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: `[social-ops-agent] 抖音成片脚本：${state.selectedEp}`, body, dry_run: false }),
+    });
+    await refreshNotifyAudit();
+    showPushOutcomeToast(res);
+  } catch (err) {
+    showToast(`推送失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-dy-mark").addEventListener("click", async () => {
-  if (!state.selectedEp) return;
-  const f = collectDouyinForm();
-  await api("/api/studio/mark-published", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform: "douyin", external_id: state.selectedEp, title: f.title, format_id: "v3_short_video" }),
-  });
-  await loadAll();
-  showToast(`✅ 已记录 ${state.selectedEp} 至抖音归因库`);
+  if (!state.selectedEp) return showToast("请先新建或选择一期脚本");
+  try {
+    const f = collectDouyinForm();
+    await api("/api/studio/mark-published", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "douyin", external_id: state.selectedEp, title: f.title, format_id: "v3_short_video" }),
+    });
+    await loadAll();
+    showToast(`✅ 已记录 ${state.selectedEp} 至抖音归因库`);
+  } catch (err) {
+    showToast(`标记失败：${err.message}`);
+  }
 });
 
 // Hot-Topic Inspiration Bar (embedded inside Creator Studio)
@@ -1021,56 +1297,64 @@ document.querySelectorAll(".demo-preset").forEach((btn) => {
 });
 
 document.getElementById("btn-gl-run").addEventListener("click", async () => {
-  const payload = {
-    platform: document.getElementById("gl-platform").value,
-    format_id: document.getElementById("gl-format").value.trim(),
-    title: document.getElementById("gl-title").value.trim(),
-    body: document.getElementById("gl-body").value.trim(),
-    target_handle: document.getElementById("gl-handle").value.trim(),
-    is_reply: document.getElementById("gl-is-reply").checked,
-  };
-  const res = await api("/api/compliance/check", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const box = document.getElementById("gl-result");
-  box.classList.remove("hidden", "banner-ok", "banner-err");
-  box.classList.add(res.passed ? "banner-ok" : "banner-err");
-  const lines = [];
-  lines.push(res.passed ? "✅ 质检通过 (PASS)" : "❌ 质检未通过 (BLOCKED)");
-  (res.errors || []).forEach((e) => lines.push(`• 错误: ${e}`));
-  (res.warnings || []).forEach((w) => lines.push(`• 提示: ${w}`));
-  box.innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
+  try {
+    const payload = {
+      platform: document.getElementById("gl-platform").value,
+      format_id: document.getElementById("gl-format").value.trim(),
+      title: document.getElementById("gl-title").value.trim(),
+      body: document.getElementById("gl-body").value.trim(),
+      target_handle: document.getElementById("gl-handle").value.trim(),
+      is_reply: document.getElementById("gl-is-reply").checked,
+    };
+    const res = await api("/api/compliance/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const box = document.getElementById("gl-result");
+    box.classList.remove("hidden", "banner-ok", "banner-err");
+    box.classList.add(res.passed ? "banner-ok" : "banner-err");
+    const lines = [];
+    lines.push(res.passed ? "✅ 质检通过 (PASS)" : "❌ 质检未通过 (BLOCKED)");
+    (res.errors || []).forEach((e) => lines.push(`• 错误: ${e}`));
+    (res.warnings || []).forEach((w) => lines.push(`• 提示: ${w}`));
+    box.innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
+  } catch (err) {
+    showToast(`质检失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-gl-autofix").addEventListener("click", async () => {
-  const payload = {
-    platform: document.getElementById("gl-platform").value,
-    format_id: document.getElementById("gl-format").value.trim(),
-    title: document.getElementById("gl-title").value.trim(),
-    body: document.getElementById("gl-body").value.trim(),
-    target_handle: document.getElementById("gl-handle").value.trim(),
-    is_reply: document.getElementById("gl-is-reply").checked,
-  };
-  const res = await api("/api/compliance/autofix", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  document.getElementById("gl-title").value = res.title || "";
-  document.getElementById("gl-body").value = res.body || "";
-  const comp = res.compliance || { passed: false, errors: [], warnings: [] };
-  const box = document.getElementById("gl-result");
-  box.classList.remove("hidden", "banner-ok", "banner-err");
-  box.classList.add(comp.passed ? "banner-ok" : "banner-err");
-  const lines = [];
-  lines.push(comp.passed ? "✅ 已一键净化并通过质检！" : "⚠️ 已自动清理部分违规项，请查看剩余提示：");
-  (res.changes || []).forEach((c) => lines.push(`• 已修复: ${c}`));
-  (comp.errors || []).forEach((e) => lines.push(`• 剩余错误: ${e}`));
-  (comp.warnings || []).forEach((w) => lines.push(`• 提示: ${w}`));
-  box.innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
-  showToast("✨ 已运行一键合规净化");
+  try {
+    const payload = {
+      platform: document.getElementById("gl-platform").value,
+      format_id: document.getElementById("gl-format").value.trim(),
+      title: document.getElementById("gl-title").value.trim(),
+      body: document.getElementById("gl-body").value.trim(),
+      target_handle: document.getElementById("gl-handle").value.trim(),
+      is_reply: document.getElementById("gl-is-reply").checked,
+    };
+    const res = await api("/api/compliance/autofix", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    document.getElementById("gl-title").value = res.title || "";
+    document.getElementById("gl-body").value = res.body || "";
+    const comp = res.compliance || { passed: false, errors: [], warnings: [] };
+    const box = document.getElementById("gl-result");
+    box.classList.remove("hidden", "banner-ok", "banner-err");
+    box.classList.add(comp.passed ? "banner-ok" : "banner-err");
+    const lines = [];
+    lines.push(comp.passed ? "✅ 已一键净化并通过质检！" : "⚠️ 已自动清理部分违规项，请查看剩余提示：");
+    (res.changes || []).forEach((c) => lines.push(`• 已修复: ${c}`));
+    (comp.errors || []).forEach((e) => lines.push(`• 剩余错误: ${e}`));
+    (comp.warnings || []).forEach((w) => lines.push(`• 提示: ${w}`));
+    box.innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
+    showToast("✨ 已运行一键合规净化");
+  } catch (err) {
+    showToast(`净化失败：${err.message}`);
+  }
 });
 
 // Policies & Notifications
@@ -1102,23 +1386,27 @@ function renderPolicyForm() {
 document.getElementById("pol-platform").addEventListener("change", renderPolicyForm);
 
 document.getElementById("btn-pol-save").addEventListener("click", async () => {
-  const plat = document.getElementById("pol-platform").value;
-  const cur = structuredClone(state.policies[plat]);
-  const splitLines = (id) => document.getElementById(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
-  cur.banned_phrases = splitLines("pol-banned-phrases");
-  if (plat === "xiaohongshu") cur.banned_jargon = splitLines("pol-extra-list");
-  else if (plat === "x") cur.banned_reply_accounts = splitLines("pol-extra-list");
-  else cur.required_hashtags = splitLines("pol-extra-list");
-  cur.max_daily_posts = Number(document.getElementById("pol-max-posts").value || 0);
-  cur.format_cooldown_window = Number(document.getElementById("pol-cooldown").value || 0);
+  try {
+    const plat = document.getElementById("pol-platform").value;
+    const cur = structuredClone(state.policies[plat]);
+    const splitLines = (id) => document.getElementById(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
+    cur.banned_phrases = splitLines("pol-banned-phrases");
+    if (plat === "xiaohongshu") cur.banned_jargon = splitLines("pol-extra-list");
+    else if (plat === "x") cur.banned_reply_accounts = splitLines("pol-extra-list");
+    else cur.required_hashtags = splitLines("pol-extra-list");
+    cur.max_daily_posts = Number(document.getElementById("pol-max-posts").value || 0);
+    cur.format_cooldown_window = Number(document.getElementById("pol-cooldown").value || 0);
 
-  const res = await api(`/api/policies/${plat}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(cur),
-  });
-  state.policies[plat] = res.policy;
-  showToast(`✅ 已保存 ${plat} 策略至 policy.json`);
+    const res = await api(`/api/policies/${plat}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cur),
+    });
+    state.policies[plat] = res.policy;
+    showToast(`✅ 已保存 ${plat} 策略至 policy.json`);
+  } catch (err) {
+    showToast(`保存策略失败：${err.message}`);
+  }
 });
 
 function renderSetupStatus() {
@@ -1270,23 +1558,30 @@ document.getElementById("btn-not-save").addEventListener("click", async () => {
 });
 
 async function sendTestNotification(dryRun) {
-  const res = await api("/api/notify/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      title: document.getElementById("not-title").value.trim(),
-      body: document.getElementById("not-body").value.trim(),
-      dry_run: dryRun,
-    }),
-  });
-  const pre = document.getElementById("not-output");
-  pre.classList.remove("hidden");
-  pre.textContent = JSON.stringify(res, null, 2);
   try {
-    const st = await api("/api/notify/status");
-    renderNotifyStatus(st);
-  } catch (_) {}
-  showToast(dryRun ? "Dry-Run 预览已生成" : "推送请求已发出");
+    const res = await api("/api/notify/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: document.getElementById("not-title").value.trim(),
+        body: document.getElementById("not-body").value.trim(),
+        dry_run: dryRun,
+      }),
+    });
+    const pre = document.getElementById("not-output");
+    pre.classList.remove("hidden");
+    pre.textContent = JSON.stringify(res, null, 2);
+    await refreshNotifyAudit();
+    if (dryRun) {
+      showToast("Dry-Run 预览已生成");
+    } else if (res.skipped_disabled) {
+      showToast("⚠️ 推送开关已关闭：请勾选上方「启用 Webhook 通知开关」并保存");
+    } else {
+      showToast("推送请求已发出");
+    }
+  } catch (err) {
+    showToast(`推送失败：${err.message}`);
+  }
 }
 
 document.getElementById("btn-not-dry").addEventListener("click", () => sendTestNotification(true));
@@ -1348,20 +1643,24 @@ document.getElementById("llm-preset").addEventListener("change", (e) => {
 });
 
 document.getElementById("btn-llm-save").addEventListener("click", async () => {
-  const res = await api("/api/llm/config", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      provider_preset: document.getElementById("llm-preset").value,
-      base_url: document.getElementById("llm-base-url").value.trim(),
-      model: document.getElementById("llm-model").value.trim(),
-      api_key: document.getElementById("llm-api-key").value.trim(),
-    }),
-  });
-  state.llmStatus = res.status;
-  document.getElementById("llm-api-key").value = "";
-  renderLlmStatus();
-  showToast("✅ 模型配置已保存到 accounts.local.yaml");
+  try {
+    const res = await api("/api/llm/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider_preset: document.getElementById("llm-preset").value,
+        base_url: document.getElementById("llm-base-url").value.trim(),
+        model: document.getElementById("llm-model").value.trim(),
+        api_key: document.getElementById("llm-api-key").value.trim(),
+      }),
+    });
+    state.llmStatus = res.status;
+    document.getElementById("llm-api-key").value = "";
+    renderLlmStatus();
+    showToast("✅ 模型配置已保存到 accounts.local.yaml");
+  } catch (err) {
+    showToast(`保存模型配置失败：${err.message}`);
+  }
 });
 
 function getSelectedCreatorPlatforms() {
@@ -1391,7 +1690,14 @@ function updateCreatorStepper(task) {
 function renderCreatorTask(task) {
   state.currentTask = task;
   updateCreatorStepper(task);
-  if (!task) return;
+  if (!task) {
+    document.getElementById("cr-brief-card").classList.add("hidden");
+    document.getElementById("cr-results-wrap").classList.add("hidden");
+    document.getElementById("cr-task-id").textContent = "";
+    document.getElementById("cr-brief-pre").textContent = "";
+    document.getElementById("cr-import-json").value = "";
+    return;
+  }
   document.getElementById("cr-brief-card").classList.remove("hidden");
   document.getElementById("cr-task-id").textContent = task.task_id;
   document.getElementById("cr-brief-pre").textContent = task.prompt_md || "";
@@ -1553,8 +1859,12 @@ document.getElementById("btn-cr-run").addEventListener("click", async () => {
 document.getElementById("btn-cr-copy-brief").addEventListener("click", async () => {
   const text = state.currentTask?.prompt_md || "";
   if (!text) return showToast("请先生成任务单");
-  await navigator.clipboard.writeText(text);
-  showToast("✅ 已复制完整任务单，可直接发给 Antigravity / Claude");
+  try {
+    await copyToClipboard(text);
+    showToast("✅ 已复制完整任务单，可直接发给 Antigravity / Claude");
+  } catch (err) {
+    showToast(`复制失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-cr-import").addEventListener("click", async () => {
@@ -1714,8 +2024,8 @@ document.getElementById("btn-cr-push").addEventListener("click", async () => {
         dry_run: false,
       }),
     });
-    const ok = res.results?.some((r) => r.ok);
-    showToast(ok ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通知渠道或推送失败");
+    await refreshNotifyAudit();
+    showPushOutcomeToast(res);
   } catch (err) {
     showToast(`推送失败：${err.message}`);
   }
@@ -1889,6 +2199,9 @@ function renderWorkspaces() {
 document.getElementById("btn-ws-delete").addEventListener("click", async () => {
   const active = state.workspaces?.active || "default";
   if (active === "default") return;
+  if (!window.confirm(`确定要永久删除工作区「${active}」及其本地草稿和数据库吗？\n建议先点击「导出脱敏备份 ZIP」。`)) {
+    return;
+  }
   try {
     await api("/api/workspaces/delete", {
       method: "POST",
@@ -1994,9 +2307,13 @@ document.getElementById("btn-ws-create").addEventListener("click", async () => {
 
 // Sync button
 document.getElementById("btn-sync").addEventListener("click", async () => {
-  await api("/api/sync", { method: "POST" });
-  await loadAll();
-  showToast("✅ 已从 runtime/ 同步最新数据到 state.db");
+  try {
+    await api("/api/sync", { method: "POST" });
+    await loadAll();
+    showToast("✅ 已从 runtime/ 同步最新数据到 state.db");
+  } catch (err) {
+    showToast(`同步失败：${err.message}`);
+  }
 });
 
 // Brand Style Presets
@@ -2059,6 +2376,24 @@ document.getElementById("btn-x-preset-apply")?.addEventListener("click", () => {
   showToast(`✅ 已套用 X 预设：${name}`);
 });
 
+document.getElementById("btn-x-preset-delete")?.addEventListener("click", async () => {
+  const name = document.getElementById("x-preset-select")?.value || "";
+  if (!name) return showToast("请先选择要删除的 X 品牌预设");
+  if (!window.confirm(`确定删除 X 品牌预设「${name}」吗？`)) return;
+  try {
+    const res = await api("/api/presets/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, platform: "x" }),
+    });
+    state.presets = res.presets || [];
+    renderPresets();
+    showToast(`🗑 已删除 X 预设：${name}`);
+  } catch (err) {
+    showToast(`删除预设失败：${err.message}`);
+  }
+});
+
 document.getElementById("btn-xhs-preset-save")?.addEventListener("click", async () => {
   const name = window.prompt("输入小红书品牌预设名称：", "生活感暗黑复盘") || "";
   if (!name.trim()) return;
@@ -2094,10 +2429,29 @@ document.getElementById("btn-xhs-preset-apply")?.addEventListener("click", () =>
   showToast(`✅ 已套用小红书预设：${name}`);
 });
 
+document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", async () => {
+  const name = document.getElementById("xhs-preset-select")?.value || "";
+  if (!name) return showToast("请先选择要删除的小红书品牌预设");
+  if (!window.confirm(`确定删除小红书品牌预设「${name}」吗？`)) return;
+  try {
+    const res = await api("/api/presets/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, platform: "xiaohongshu" }),
+    });
+    state.presets = res.presets || [];
+    renderPresets();
+    showToast(`🗑 已删除小红书预设：${name}`);
+  } catch (err) {
+    showToast(`删除预设失败：${err.message}`);
+  }
+});
+
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, tplData, presetsData] = await Promise.all([
+    api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
     api("/api/hot-topics"),
@@ -2111,6 +2465,10 @@ async function loadAll() {
     api("/api/templates"),
     api("/api/presets"),
   ]);
+  if (health?.version) {
+    const verEl = document.getElementById("sidebar-version-text");
+    if (verEl) verEl.textContent = `Offline Brain v${health.version} 就绪`;
+  }
   state.overview = overview;
   state.drafts = drafts;
   state.hotTopics = hotTopics;
@@ -2137,6 +2495,8 @@ async function loadAll() {
   renderTasksList();
   if (!state.currentTask && state.tasks.length) {
     renderCreatorTask(state.tasks[0]);
+  } else if (!state.tasks.length) {
+    renderCreatorTask(null);
   }
 }
 

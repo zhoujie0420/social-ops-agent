@@ -207,6 +207,7 @@ def export_workspace_zip(slug: str | None = None) -> tuple[str, bytes]:
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         candidates: list[tuple[Path, str]] = [
             (ws_runtime / "state.db", "state.db"),
+            (ws_runtime / "workspace_templates.json", "workspace_templates.json"),
             (ws_runtime / "x" / "current_draft.json", "x/current_draft.json"),
             (ws_runtime / "x" / "daily_drafts.md", "x/daily_drafts.md"),
             (ws_runtime / "xiaohongshu" / "current_draft.json", "xiaohongshu/current_draft.json"),

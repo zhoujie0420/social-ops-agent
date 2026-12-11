@@ -58,7 +58,7 @@ def get_demo_presets(profile: str = "default") -> list[dict[str, Any]]:
             {
                 "name": "US DTC Launch Card",
                 "platform": "x",
-                "config": {"card_style": "clean_saas", "desk_note": "DTC Q4 Product Drop · Shopify &amp; Amazon"},
+                "config": {"card_style": "clean_saas", "desk_note": "DTC Q4 Product Drop · Shopify & Amazon"},
             },
             {
                 "name": "跨境选品对比评测",
@@ -895,4 +895,28 @@ def get_demo_notify_history(profile: str = "default") -> list[dict[str, Any]]:
         {"id": 3, "sent_at": "2026-12-09T09:30:00+08:00", "channel": "feishu#1", "title": "[social-ops-agent] 一鱼三吃三端成品已就绪", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
         {"id": 2, "sent_at": "2026-12-08T21:15:00+08:00", "channel": "feishu#1", "title": "[social-ops-agent] 每日 X 草稿 + 小红书封面图已生成", "status": "ok", "http_status": 200, "dry_run": False, "detail": "HTTP 200"},
         {"id": 1, "sent_at": "2026-12-08T10:00:00+08:00", "channel": "feishu#1", "title": "[social-ops-agent] 工作台干跑测试推送", "status": "dry_run", "http_status": None, "dry_run": True, "detail": "dry-run preview"},
+    ]
+
+
+def get_demo_draft_history(profile: str = "default", platform: str = "x") -> list[dict[str, Any]]:
+    prof = normalize_profile(profile)
+    plat = (platform or "x").strip().lower()
+    if plat == "x":
+        if prof == "crossborder":
+            return [
+                {"version_id": "rev_20261209_091500_demo01", "saved_at": "2026-12-09T09:15:00+08:00", "label": "AeroBrew Mini Q4 Launch Spec", "style": "clean_saas", "status": "draft"},
+                {"version_id": "rev_20261208_214000_demo02", "saved_at": "2026-12-08T21:40:00+08:00", "label": "DTC Coffee Gear Unit Economics", "style": "terminal_dark", "status": "published"},
+            ]
+        return [
+            {"version_id": "rev_20261209_100500_demo01", "saved_at": "2026-12-09T10:05:00+08:00", "label": "Local Browser Workflows vs API Risk", "style": "terminal_dark", "status": "draft"},
+            {"version_id": "rev_20261208_221000_demo02", "saved_at": "2026-12-08T22:10:00+08:00", "label": "Macro Tape & Desk Liquidity Watch", "style": "editorial_paper", "status": "published"},
+        ]
+    if prof == "mcn":
+        return [
+            {"version_id": "rev_20261209_113000_demo01", "saved_at": "2026-12-09T11:30:00+08:00", "label": "早八实测｜三款平价防晒不搓泥对比", "style": "vs_compare", "status": "draft"},
+            {"version_id": "rev_20261208_192000_demo02", "saved_at": "2026-12-08T19:20:00+08:00", "label": "干皮秋冬底妆避坑清单（真实自费）", "style": "honest_review", "status": "published"},
+        ]
+    return [
+        {"version_id": "rev_20261209_094500_demo01", "saved_at": "2026-12-09T09:45:00+08:00", "label": "下班后让AI帮我想个不尴尬的理由", "style": "life_comic", "status": "draft"},
+        {"version_id": "rev_20261208_193000_demo02", "saved_at": "2026-12-08T19:30:00+08:00", "label": "周末用AI整理一周账单的真实体验", "style": "memo_dark", "status": "published"},
     ]

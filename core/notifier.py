@@ -199,13 +199,51 @@ def _post_json(url: str, payload: dict[str, Any], timeout: int = 10) -> tuple[bo
 
 
 def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str, Any]:
-    """Build or dispatch notifications across configured channels."""
+    """Build or dispatch notifications across configured channels.
+
+    When `notification.enabled` is false in config and `dry_run` is false, live HTTP delivery
+    is safely suppressed so the Settings toggle is strictly honored.
+    """
     cfg = load_notification_config()
     channels = cfg["channels"]
     results: list[dict[str, Any]] = []
     configured: list[str] = []
 
     text_msg = f"{title}\n\n{body}".strip() if body else title
+
+    # Check if any channel is configured via env vars even when local YAML enabled=false.
+    env_channel_active = any(
+        bool(os.environ.get(k))
+        for k in ("FEISHU_WEBHOOK_URL", "WEWORK_WEBHOOK_URL", "TELEGRAM_BOT_TOKEN", "DINGTALK_WEBHOOK_URL")
+    )
+    if not dry_run and not cfg["enabled"] and not env_channel_active:
+        try:
+            from core import state_db  # noqa: WPS433
+
+            state_db.log_notification_delivery(
+                channel="system",
+                title=title,
+                status="skipped",
+                http_status=None,
+                dry_run=False,
+                detail="通知开关已关闭 (notification.enabled=false)",
+            )
+        except Exception:
+            pass
+        return {
+            "dry_run": False,
+            "notification_enabled_in_config": False,
+            "skipped_disabled": True,
+            "configured_channels": [],
+            "results": [
+                {
+                    "channel": "system",
+                    "ok": False,
+                    "skipped": True,
+                    "error": "推送开关已关闭：请先在「配置与风控」中开启 Webhook 通知开关再发送。",
+                }
+            ],
+        }
 
     # 1. Feishu
     for idx, url in enumerate(_split_multi(channels["feishu"].get("webhook_url", "")), 1):

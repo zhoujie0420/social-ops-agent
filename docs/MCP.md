@@ -6,10 +6,13 @@
 
 ## Security & Anti-Ban Boundary
 
-By design, this MCP server exposes **ONLY offline planning, compliance, attribution, calendar, and webhook notification tools**:
+By design, this MCP server exposes **ONLY offline planning, compliance, attribution, calendar, and webhook notification tools** (automatically bound to the active Multi-Brand Workspace on startup):
 - `social_ops_attribution` — query SQLite win-rate weights & Xiaohongshu cooldown state
 - `social_ops_check_compliance` — offline policy & banned-jargon gate
+- `social_ops_autofix_content` — deterministic cleanup of banned jargon, clichés, hashtags, URLs, and extra exclamations
 - `social_ops_route_topic` — generate `$0` Subscription Briefs or optional BYOK API bundles
+- `social_ops_list_tasks` — list recent Creator tasks (and filter pending `$0` briefs waiting for completion)
+- `social_ops_complete_task` — zero-copy task completion: write finished 3-platform JSON bundles back to `runtime/tasks/<task_id>.json`, run guardrails/auto-fix, and optionally dispatch directly into Studios
 - `social_ops_list_calendar` — read scheduled/draft/published calendar items
 - `social_ops_schedule_item` — add upcoming planned items to the calendar
 - `social_ops_list_templates` — inspect all 13 visual template skins across X, Xiaohongshu, and Douyin

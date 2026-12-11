@@ -2,6 +2,16 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.6.0] - 2026-12-12
+- **MCP Zero-Copy Task Completion (`core/mcp_server.py`)**: Added `social_ops_complete_task` (write validated 3-platform JSON bundles directly into `runtime/tasks/`, with optional `auto_fix` and `dispatch_to_studios`), `social_ops_list_tasks`, `social_ops_autofix_content`, and active multi-brand workspace auto-binding on MCP stdio startup.
+- **Studio Draft Version History & Rollback**: Automatically snapshots previous X and Xiaohongshu `current_draft.json` revisions into `runtime/{platform}/history/` on every save/dispatch/render (up to 15 revisions), backed by `GET /api/studio/{x,xiaohongshu}/history`, `POST /api/studio/{x,xiaohongshu}/rollback`, and one-click rollback controls in Studio UIs.
+- **In-Studio One-Click Compliance Auto-Fix & Preset Management**: Added `✨ 一键净化` buttons directly inside X, Xiaohongshu, and Douyin Studios, plus Brand Preset delete buttons (`🗑`) wired to `POST /api/presets/delete` and `workspace_templates.json` inclusion in workspace backup ZIPs.
+- **Product Defect Hardening**:
+  - Excluded `scheduled` and `draft` calendar rows from `state_db.get_attribution()`, Xiaohongshu cooldown windows, and 14-day engagement trends so planned posts never distort win-rate metrics or trigger false format cooldowns.
+  - Fixed `router.autofix_task_bundle()` to actually write cleaned Douyin `hook_2s`, `debate_cta`, and beat `headline`/`narration`/`subtitle` fields back to the bundle (and clean X `card_headline`).
+  - Enforced the Settings `notification.enabled` switch inside `notifier.send_notification()` for live deliveries (while preserving `dry_run=True` previewing) and synced the audit timeline after Creator/Studio pushes.
+  - Fixed `/api/hot-topics/refresh` to pass `--out` to the active multi-brand workspace, added workspace deletion confirmation, cleared stale Creator/Douyin state when switching to empty workspaces, and wrapped all unguarded Studio/Settings API & clipboard actions with user-facing toast error handling.
+
 ## [1.5.0] - 2026-12-10
 - Added masked Notification Delivery Audit Log (`notification_logs` SQLite table, `state_db.log_notification_delivery`, `state_db.list_notification_logs`, `GET /api/notify/history`, plus demo audit receipts) and rendered the delivery timeline inside Settings (`#notify-history-list`).
 - Added Pre-Publish Account & CLI Readiness Diagnostics (`ego_browser_ready`, `douyin_cli_ready`, and 3-platform `readiness` items) in `/api/setup/status` and Setup status pills.

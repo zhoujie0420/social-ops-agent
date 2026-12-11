@@ -182,7 +182,12 @@ def _demo_overview_payload() -> dict[str, Any]:
 
 
 def _demo_drafts_payload() -> dict[str, Any]:
-    return demo_profiles.get_demo_drafts(DEMO_PROFILE)
+    data = demo_profiles.get_demo_drafts(DEMO_PROFILE)
+    if isinstance(data.get("x"), dict):
+        data["x"]["history"] = demo_profiles.get_demo_draft_history(DEMO_PROFILE, "x")
+    if isinstance(data.get("xiaohongshu"), dict):
+        data["xiaohongshu"]["history"] = demo_profiles.get_demo_draft_history(DEMO_PROFILE, "xiaohongshu")
+    return data
 
 
 def _demo_hot_topics_payload() -> dict[str, Any]:
@@ -520,6 +525,7 @@ def _get_drafts_payload() -> dict[str, Any]:
             "drafts_md": x_drafts_md,
             "card_url": "/media/x/x_card.png" if x_card_path.exists() else None,
             "updated_at": x_drafts_path.stat().st_mtime if x_drafts_path.exists() else None,
+            "history": router.list_draft_history("x"),
         },
         "xiaohongshu": {
             "draft": xhs_draft,
@@ -527,6 +533,7 @@ def _get_drafts_payload() -> dict[str, Any]:
             "published_today": xhs_latest.get("published_today"),
             "notes": (xhs_latest.get("notes") or [])[:10],
             "cooldowns": attr.get("active_cooldowns", {}).get("xiaohongshu", {}),
+            "history": router.list_draft_history("xiaohongshu"),
         },
         "douyin": {
             "episodes": episodes,
@@ -832,6 +839,10 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(200, hot or {"fetched_at": None, "total_fetched": 0, "ai_tech_hot_topics": [], "mass_general_top_hot": []})
         elif path == "/api/drafts":
             self._send_json(200, _get_drafts_payload())
+        elif path in ("/api/studio/x/history", "/api/studio/xiaohongshu/history"):
+            plat = "x" if path == "/api/studio/x/history" else "xiaohongshu"
+            hist = demo_profiles.get_demo_draft_history(DEMO_PROFILE, plat) if FORCE_DEMO_MODE else router.list_draft_history(plat)
+            self._send_json(200, {"platform": plat, "history": hist})
         elif path == "/api/policies":
             self._send_json(200, {p: guardrails.load_policy(p) for p in ALLOWED_PLATFORMS})
         elif path == "/api/notify/status":
@@ -911,8 +922,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "ingested": counts})
         elif path == "/api/hot-topics/refresh":
             script = REPO_ROOT / "platforms" / "douyin" / "scripts" / "fetch_hot_topics.py"
-            res = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=25)
-            hot = _safe_json_load(RUNTIME_ROOT / "douyin" / "ops_state" / "today_hot_topics.json")
+            out_file = RUNTIME_ROOT / "douyin" / "ops_state" / "today_hot_topics.json"
+            res = subprocess.run(
+                [sys.executable, str(script), "--out", str(out_file)],
+                capture_output=True,
+                text=True,
+                timeout=25,
+            )
+            hot = _safe_json_load(out_file)
             self._send_json(200 if res.returncode == 0 else 500, {"ok": res.returncode == 0, "stdout": res.stdout[-600:], "stderr": res.stderr[-400:], "data": hot})
         elif path == "/api/compliance/check":
             body = self._read_json_body()
@@ -979,6 +996,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "dry_run": res["dry_run"],
+                    "skipped_disabled": bool(res.get("skipped_disabled")),
                     "configured_channels": res["configured_channels"],
                     "results": safe_results,
                 },
@@ -1190,16 +1208,26 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "Invalid JSON body"})
                 return
             try:
-                xhs_dir = RUNTIME_ROOT / "xiaohongshu"
-                xhs_dir.mkdir(parents=True, exist_ok=True)
                 if body.get("title") or body.get("body"):
-                    (xhs_dir / "current_draft.json").write_text(
-                        json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-                    )
+                    router.save_xhs_draft_files(body)
                 res = renderer.render_xhs_cards(body)
                 self._send_json(200, res)
             except Exception as exc:
                 self._send_json(500, {"error": str(exc)})
+        elif path in ("/api/studio/x/rollback", "/api/studio/xiaohongshu/rollback"):
+            plat = "x" if path == "/api/studio/x/rollback" else "xiaohongshu"
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            version_id = str(body.get("version_id") or "").strip()
+            try:
+                res = router.rollback_draft(plat, version_id)
+                self._send_json(200, res)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
         elif path == "/api/studio/douyin/new-episode":
             dy_root = RUNTIME_ROOT / "douyin" / "drafts"
             dy_root.mkdir(parents=True, exist_ok=True)
@@ -1352,10 +1380,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             if body is None:
                 self._send_json(400, {"error": "Invalid JSON payload"})
                 return
-            xhs_dir = RUNTIME_ROOT / "xiaohongshu"
-            xhs_dir.mkdir(parents=True, exist_ok=True)
-            (xhs_dir / "current_draft.json").write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            self._send_json(200, {"ok": True, "draft": body})
+            self._send_json(200, router.save_xhs_draft_files(body))
         elif path.startswith("/api/studio/douyin/episode/"):
             ep_id = path[len("/api/studio/douyin/episode/"):].strip()
             drafts_root = (RUNTIME_ROOT / "douyin" / "drafts").resolve()

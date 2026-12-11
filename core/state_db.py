@@ -439,7 +439,7 @@ def get_attribution(platform: str | None = None, db_path: Path | None = None) ->
 
     conn = _connect(path)
     try:
-        where = "WHERE platform = ?" if platform else ""
+        where = "WHERE platform = ? AND COALESCE(status, '') NOT IN ('scheduled', 'draft')" if platform else "WHERE COALESCE(status, '') NOT IN ('scheduled', 'draft')"
         params = (platform,) if platform else ()
         rows = conn.execute(
             f"""
@@ -469,6 +469,7 @@ def get_attribution(platform: str | None = None, db_path: Path | None = None) ->
                 SELECT title, format_id, published_at
                 FROM content_items
                 WHERE platform = 'xiaohongshu'
+                  AND COALESCE(status, '') NOT IN ('scheduled', 'draft')
                 ORDER BY published_at DESC, id DESC
                 """
             ).fetchall()
@@ -630,6 +631,8 @@ def get_trend_series(days: int = 14, db_path: Path | None = None) -> dict[str, A
     }
 
     for it in list_calendar_items(db_path=db_path, start_date=day_keys[0], end_date=day_keys[-1]):
+        if str(it.get("status") or "").lower() in ("scheduled", "draft"):
+            continue
         dk = it.get("date_key") or ""
         if dk in buckets:
             buckets[dk]["items"] += 1

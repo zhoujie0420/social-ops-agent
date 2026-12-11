@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -424,7 +425,14 @@ def autofix_task_bundle(task_id: str) -> dict[str, Any]:
 
     if isinstance(bundle.get("x"), dict):
         xd = bundle["x"]
-        res_x = guardrails.auto_fix_content(platform="x", body=str(xd.get("main_post") or ""), is_reply=False)
+        res_x = guardrails.auto_fix_content(
+            platform="x",
+            title=str(xd.get("card_headline") or ""),
+            body=str(xd.get("main_post") or ""),
+            is_reply=False,
+        )
+        if "card_headline" in xd:
+            xd["card_headline"] = res_x["title"]
         xd["main_post"] = res_x["body"]
         if res_x["changes"]:
             all_changes["x"] = res_x["changes"]
@@ -444,15 +452,39 @@ def autofix_task_bundle(task_id: str) -> dict[str, Any]:
 
     if isinstance(bundle.get("douyin"), dict):
         dy = bundle["douyin"]
+        dy_changes: list[str] = []
         pub_title = str(dy.get("title") or (dy.get("publish") or {}).get("title") or "")
-        beats = dy.get("beats") if isinstance(dy.get("beats"), list) else []
-        narrations = "\n".join(str(b.get("narration") or "") for b in beats if isinstance(b, dict))
-        res_dy = guardrails.auto_fix_content(platform="douyin", title=pub_title, body=narrations)
-        dy["title"] = res_dy["title"]
+        res_dy_title = guardrails.auto_fix_content(platform="douyin", title=pub_title, body="")
+        dy["title"] = res_dy_title["title"]
         if isinstance(dy.get("publish"), dict):
-            dy["publish"]["title"] = res_dy["title"]
-        if res_dy["changes"]:
-            all_changes["douyin"] = res_dy["changes"]
+            dy["publish"]["title"] = res_dy_title["title"]
+        dy_changes.extend(res_dy_title["changes"])
+
+        for field in ("hook_2s", "debate_cta"):
+            val = str(dy.get(field) or "")
+            if val:
+                res_f = guardrails.auto_fix_content(platform="douyin", title=dy["title"], body=val)
+                if res_f["body"] != val:
+                    dy[field] = res_f["body"]
+                    for ch in res_f["changes"]:
+                        if not ch.startswith("Appended required hashtags") and ch not in dy_changes:
+                            dy_changes.append(ch)
+
+        beats = dy.get("beats") if isinstance(dy.get("beats"), list) else []
+        for beat in beats:
+            if not isinstance(beat, dict):
+                continue
+            for bkey in ("headline", "narration", "subtitle"):
+                bval = str(beat.get(bkey) or "")
+                if bval:
+                    res_b = guardrails.auto_fix_content(platform="douyin", title=dy["title"], body=bval)
+                    if res_b["body"] != bval:
+                        beat[bkey] = res_b["body"]
+                        for ch in res_b["changes"]:
+                            if not ch.startswith("Appended required hashtags") and ch not in dy_changes:
+                                dy_changes.append(ch)
+        if dy_changes:
+            all_changes["douyin"] = dy_changes
 
     task["bundle"] = bundle
     task["compliance"] = validate_bundle(bundle)
@@ -650,8 +682,97 @@ def apply_x_draft(task_id: str) -> dict[str, Any]:
     return {"ok": True, "path": str(out_path), "drafts_md": md}
 
 
+def _canonical_draft_payload(draft: dict[str, Any]) -> str:
+    stripped = {k: v for k, v in draft.items() if k != "updated_at"}
+    return json.dumps(stripped, ensure_ascii=False, sort_keys=True)
+
+
+def _draft_label(platform: str, draft: dict[str, Any]) -> str:
+    if platform == "x":
+        raw = str(draft.get("card_headline") or draft.get("main_post") or "X Draft")
+    else:
+        raw = str(draft.get("title") or draft.get("body") or "Xiaohongshu Draft")
+    return raw.strip().splitlines()[0][:48] if raw.strip() else f"{platform} draft"
+
+
+def _snapshot_draft_if_changed(platform: str, new_draft: dict[str, Any], max_revisions: int = 15) -> str | None:
+    """Snapshot existing current_draft.json into runtime/{platform}/history/ before overwriting."""
+    if platform not in ("x", "xiaohongshu"):
+        return None
+    cur_path = RUNTIME_DIR / platform / "current_draft.json"
+    if not cur_path.is_file():
+        return None
+    try:
+        prev = json.loads(cur_path.read_text(encoding="utf-8"))
+        if not isinstance(prev, dict):
+            return None
+    except Exception:
+        return None
+
+    prev_canon = _canonical_draft_payload(prev)
+    if prev_canon == _canonical_draft_payload(new_draft):
+        return None
+
+    hist_dir = RUNTIME_DIR / platform / "history"
+    hist_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now().astimezone()
+    digest = hashlib.sha1(prev_canon.encode("utf-8")).hexdigest()[:6]
+    ver_id = f"rev_{now.strftime('%Y%m%d_%H%M%S')}_{digest}"
+    suffix = 1
+    while (hist_dir / f"{ver_id}.json").exists():
+        suffix += 1
+        ver_id = f"rev_{now.strftime('%Y%m%d_%H%M%S')}_{digest}_{suffix}"
+
+    record = {
+        "version_id": ver_id,
+        "saved_at": now.isoformat(timespec="seconds"),
+        "label": _draft_label(platform, prev),
+        "platform": platform,
+        "draft": prev,
+    }
+    (hist_dir / f"{ver_id}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    files = sorted(hist_dir.glob("rev_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for stale in files[max_revisions:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return ver_id
+
+
+def list_draft_history(platform: str, limit: int = 15) -> list[dict[str, Any]]:
+    """Return recent saved draft revision metadata for X or Xiaohongshu (newest first)."""
+    plat = (platform or "").strip().lower()
+    if plat not in ("x", "xiaohongshu"):
+        raise ValueError(f"Draft history unsupported for platform: {platform}")
+    hist_dir = RUNTIME_DIR / plat / "history"
+    if not hist_dir.is_dir():
+        return []
+    files = sorted(hist_dir.glob("rev_*.json"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    items: list[dict[str, Any]] = []
+    for f in files[: max(1, min(limit, 30))]:
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+            if not isinstance(rec, dict) or not isinstance(rec.get("draft"), dict):
+                continue
+            d = rec["draft"]
+            items.append(
+                {
+                    "version_id": str(rec.get("version_id") or f.stem),
+                    "saved_at": str(rec.get("saved_at") or ""),
+                    "label": str(rec.get("label") or _draft_label(plat, d)),
+                    "style": str(d.get("card_style") if plat == "x" else d.get("format_id") or ""),
+                    "status": str(d.get("status") or "draft"),
+                }
+            )
+        except Exception:
+            continue
+    return items
+
+
 def save_x_draft_files(draft: dict[str, Any]) -> dict[str, Any]:
-    """Persist structured X draft JSON and regenerated daily_drafts.md."""
+    """Persist structured X draft JSON (snapshotting previous revision) and regenerated daily_drafts.md."""
     x_dir = RUNTIME_DIR / "x"
     x_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
@@ -669,6 +790,7 @@ def save_x_draft_files(draft: dict[str, Any]) -> dict[str, Any]:
         "status": str(draft.get("status") or "draft"),
         "updated_at": now,
     }
+    snap_id = _snapshot_draft_if_changed("x", clean)
     (x_dir / "current_draft.json").write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     replies_md = []
@@ -691,7 +813,71 @@ def save_x_draft_files(draft: dict[str, Any]) -> dict[str, Any]:
         + ("## 2. Mid-Tier Peer Reply Drafts\n\n" + "\n\n".join(replies_md) + "\n" if replies_md else "")
     )
     (x_dir / "daily_drafts.md").write_text(md, encoding="utf-8")
-    return {"ok": True, "draft": clean, "drafts_md": md}
+    return {"ok": True, "draft": clean, "drafts_md": md, "snapshot_id": snap_id}
+
+
+def save_xhs_draft_files(draft: dict[str, Any]) -> dict[str, Any]:
+    """Persist structured Xiaohongshu draft JSON and snapshot previous revision."""
+    xhs_dir = RUNTIME_DIR / "xiaohongshu"
+    xhs_dir.mkdir(parents=True, exist_ok=True)
+    raw_tags = draft.get("hashtags")
+    if isinstance(raw_tags, list):
+        hashtags = [str(t).strip() for t in raw_tags if str(t).strip()]
+    elif isinstance(raw_tags, str):
+        hashtags = [t.strip() for t in re.split(r"[\s,;]+", raw_tags) if t.strip()]
+    else:
+        hashtags = []
+
+    raw_slides = draft.get("slides")
+    if isinstance(raw_slides, list):
+        slides = [str(s).strip() for s in raw_slides if str(s).strip()]
+    else:
+        slides = []
+
+    clean: dict[str, Any] = {
+        "format_id": str(draft.get("format_id") or "life_comic").strip(),
+        "title": str(draft.get("title") or "").strip(),
+        "body": str(draft.get("body") or "").strip(),
+        "hashtags": hashtags,
+        "slides": slides,
+        "status": str(draft.get("status") or "draft"),
+        "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    if draft.get("source_task"):
+        clean["source_task"] = str(draft["source_task"])
+
+    snap_id = _snapshot_draft_if_changed("xiaohongshu", clean)
+    (xhs_dir / "current_draft.json").write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"ok": True, "draft": clean, "snapshot_id": snap_id}
+
+
+def rollback_draft(platform: str, version_id: str) -> dict[str, Any]:
+    """Restore a previously snapshotted revision for X or Xiaohongshu (snapshotting current state first)."""
+    plat = (platform or "").strip().lower()
+    if plat not in ("x", "xiaohongshu"):
+        raise ValueError(f"Draft rollback unsupported for platform: {platform}")
+    vid = (version_id or "").strip()
+    if not re.fullmatch(r"rev_[A-Za-z0-9_-]+", vid):
+        raise ValueError(f"Invalid version_id: {version_id}")
+
+    hist_dir = (RUNTIME_DIR / plat / "history").resolve()
+    rev_file = (hist_dir / f"{vid}.json").resolve()
+    if not rev_file.is_relative_to(hist_dir) or not rev_file.is_file():
+        raise FileNotFoundError(f"Draft revision not found: {vid}")
+
+    rec = json.loads(rev_file.read_text(encoding="utf-8"))
+    old_draft = rec.get("draft")
+    if not isinstance(old_draft, dict):
+        raise ValueError(f"Corrupted draft revision: {vid}")
+
+    res = save_x_draft_files(old_draft) if plat == "x" else save_xhs_draft_files(old_draft)
+    return {
+        "ok": True,
+        "platform": plat,
+        "restored_version": vid,
+        "draft": res["draft"],
+        "history": list_draft_history(plat),
+    }
 
 
 def dispatch_task_to_studios(task_id: str, x_preset: str = "", xhs_preset: str = "") -> dict[str, Any]:
@@ -731,19 +917,17 @@ def dispatch_task_to_studios(task_id: str, x_preset: str = "", xhs_preset: str =
 
     if isinstance(bundle.get("xiaohongshu"), dict):
         r = bundle["xiaohongshu"]
-        xhs_dir = RUNTIME_DIR / "xiaohongshu"
-        xhs_dir.mkdir(parents=True, exist_ok=True)
-        xhs_draft = {
-            "format_id": str(r.get("format_id") or "life_comic"),
-            "title": str(r.get("title") or ""),
-            "body": str(r.get("body") or ""),
-            "hashtags": r.get("hashtags") if isinstance(r.get("hashtags"), list) else ["#AI夜校", "#普通人用AI"],
-            "slides": r.get("slide_outline") if isinstance(r.get("slide_outline"), list) else [str(r.get("body") or "")],
-            "status": "draft",
-            "source_task": task_id,
-            "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-        }
-        (xhs_dir / "current_draft.json").write_text(json.dumps(xhs_draft, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        save_xhs_draft_files(
+            {
+                "format_id": str(r.get("format_id") or "life_comic"),
+                "title": str(r.get("title") or ""),
+                "body": str(r.get("body") or ""),
+                "hashtags": r.get("hashtags") if isinstance(r.get("hashtags"), list) else ["#AI夜校", "#普通人用AI"],
+                "slides": r.get("slide_outline") if isinstance(r.get("slide_outline"), list) else [str(r.get("body") or "")],
+                "status": "draft",
+                "source_task": task_id,
+            }
+        )
         dispatched["xiaohongshu"] = True
 
     if isinstance(bundle.get("douyin"), dict):

@@ -111,6 +111,11 @@ class TestStateDbCalendarAndExport(unittest.TestCase):
             xhs_items = state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path)
             self.assertEqual(len(xhs_items), 1)
 
+            # Scheduled items must NOT pollute attribution or XHS cooldown before publishing
+            attr_before = state_db.get_attribution(platform="xiaohongshu", db_path=db_path)
+            self.assertEqual(attr_before["formats"], [])
+            self.assertEqual(attr_before["active_cooldowns"]["xiaohongshu"]["last_2_formats"], [])
+
             updated = state_db.update_content_status(sched["id"], "published", db_path=db_path)
             self.assertTrue(updated)
             after_pub = state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path)
@@ -118,6 +123,7 @@ class TestStateDbCalendarAndExport(unittest.TestCase):
 
             attr = state_db.get_attribution(db_path=db_path)
             self.assertGreaterEqual(len(attr["formats"]), 2)
+            self.assertIn("honest_review", attr["active_cooldowns"]["xiaohongshu"]["last_2_formats"])
 
             fname_md, ctype_md, md_body = state_db.export_report(fmt="md", db_path=db_path)
             self.assertEqual(fname_md, "social-ops-report.md")
@@ -176,10 +182,16 @@ class TestNotifierConfig(unittest.TestCase):
                 self.assertTrue(res["dry_run"])
                 self.assertIn("feishu#1", res["configured_channels"])
 
+                # When enabled=False and dry_run=False, live sends must be suppressed
+                suppressed = notifier.send_notification("Disabled Test", "Should skip", dry_run=False)
+                self.assertTrue(suppressed.get("skipped_disabled"))
+                self.assertFalse(suppressed["results"][0]["ok"])
+
                 logs = state_db.list_notification_logs(db_path=tmp_db)
-                self.assertEqual(len(logs), 1)
-                self.assertEqual(logs[0]["channel"], "feishu#1")
-                self.assertEqual(logs[0]["status"], "dry_run")
+                self.assertEqual(len(logs), 2)
+                self.assertEqual(logs[0]["status"], "skipped")
+                self.assertEqual(logs[1]["channel"], "feishu#1")
+                self.assertEqual(logs[1]["status"], "dry_run")
                 self.assertNotIn("example.invalid", json.dumps(logs))
             finally:
                 notifier.LOCAL_CONFIG_PATH = orig_path
@@ -238,7 +250,7 @@ class TestRouterBriefAndImport(unittest.TestCase):
                     {
                         "x": {
                             "main_post": "Real yields stay sticky #Macro https://example.com",
-                            "card_headline": "Yields",
+                            "card_headline": "Yields #Macro",
                             "card_metrics": [],
                             "reply_angle": "What next?",
                         },
@@ -251,8 +263,9 @@ class TestRouterBriefAndImport(unittest.TestCase):
                         },
                         "douyin": {
                             "title": "普通人实测AI 去小红书",
-                            "narration_script": "三十秒搞定日常剪辑，一起试试看。",
-                            "beats": [{"heading": "开场", "narration": "三十秒搞定"}],
+                            "hook_2s": "今天测试实操，记得加微信领资料",
+                            "debate_cta": "评论区扣1你选哪边？",
+                            "beats": [{"id": "01", "headline": "去小红书看对比", "narration": "三十秒搞定，加微信看教程"}],
                         },
                     },
                     ensure_ascii=False,
@@ -262,6 +275,10 @@ class TestRouterBriefAndImport(unittest.TestCase):
 
                 fixed = router.autofix_task_bundle(task_id)
                 self.assertIn("xiaohongshu", fixed.get("autofix_changes", {}))
+                self.assertIn("douyin", fixed.get("autofix_changes", {}))
+                self.assertNotIn("#Macro", fixed["bundle"]["x"]["card_headline"])
+                self.assertNotIn("加微信", fixed["bundle"]["douyin"]["beats"][0]["narration"])
+                self.assertNotIn("加微信", fixed["bundle"]["douyin"]["hook_2s"])
                 self.assertTrue(fixed["compliance"]["all_passed"], fixed["compliance"])
 
                 workspaces.save_preset("Editorial Card", "x", {"card_style": "editorial_paper", "desk_note": "Preset Note"})
@@ -276,6 +293,21 @@ class TestRouterBriefAndImport(unittest.TestCase):
                 self.assertEqual(x_saved["card_style"], "editorial_paper")
                 xhs_saved = json.loads((rt / "xiaohongshu" / "current_draft.json").read_text(encoding="utf-8"))
                 self.assertEqual(xhs_saved["format_id"], "memo_dark")
+
+                # Verify Studio draft version history snapshot & rollback for X and XHS
+                router.save_x_draft_files({"main_post": "Revision 2 post", "card_headline": "Rev 2", "card_style": "clean_saas"})
+                x_hist = router.list_draft_history("x")
+                self.assertEqual(len(x_hist), 1)
+                rb_x = router.rollback_draft("x", x_hist[0]["version_id"])
+                self.assertTrue(rb_x["ok"])
+                self.assertEqual(rb_x["draft"]["card_style"], "editorial_paper")
+
+                router.save_xhs_draft_files({"format_id": "life_comic", "title": "第二版标题", "body": "第二版正文"})
+                xhs_hist = router.list_draft_history("xiaohongshu")
+                self.assertEqual(len(xhs_hist), 1)
+                rb_xhs = router.rollback_draft("xiaohongshu", xhs_hist[0]["version_id"])
+                self.assertTrue(rb_xhs["ok"])
+                self.assertEqual(rb_xhs["draft"]["format_id"], "memo_dark")
 
                 sched_res = router.schedule_task_to_calendar(task_id, "2026-12-20")
                 self.assertEqual(len(sched_res["created"]), 3)
@@ -367,6 +399,12 @@ class TestDemoServerHTTP(unittest.TestCase):
         self.assertEqual(st_nh, 200)
         nh = json.loads(raw_nh.decode("utf-8"))
         self.assertGreaterEqual(len(nh["history"]), 2)
+
+        for hist_ep in ("/api/studio/x/history", "/api/studio/xiaohongshu/history"):
+            st_dh, _, raw_dh = self._get(hist_ep)
+            self.assertEqual(st_dh, 200)
+            dh = json.loads(raw_dh.decode("utf-8"))
+            self.assertGreaterEqual(len(dh["history"]), 2)
 
         st_tpl, _, raw_tpl = self._get("/api/templates")
         self.assertEqual(st_tpl, 200)
@@ -495,16 +533,19 @@ class TestWorkspacesAndTemplates(unittest.TestCase):
                 self.assertEqual(server.RUNTIME_ROOT, (base_rt / "workspaces" / "brand-alpha").resolve())
                 self.assertTrue((base_rt / "workspaces" / "brand-alpha" / "state.db").exists())
 
-                # Write dummy draft and verify ZIP backup excludes accounts.local.yaml
+                # Write dummy draft & brand preset and verify ZIP backup includes presets and excludes accounts.local.yaml
                 x_dir = base_rt / "workspaces" / "brand-alpha" / "x"
                 (x_dir / "current_draft.json").write_text('{"main_post":"test"}', encoding="utf-8")
+                workspaces.save_preset("Alpha Backup Preset", "x", {"card_style": "clean_saas"})
                 zname, zbytes = workspaces.export_workspace_zip("brand-alpha")
                 self.assertEqual(zname, "brand-alpha-workspace-backup.zip")
                 with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
                     names = zf.namelist()
                     self.assertIn("x/current_draft.json", names)
+                    self.assertIn("workspace_templates.json", names)
                     self.assertIn("workspace_manifest.json", names)
                     self.assertNotIn("accounts.local.yaml", names)
+                workspaces.delete_preset("Alpha Backup Preset", "x")
 
                 with self.assertRaises(ValueError):
                     workspaces.delete_workspace("default")
@@ -563,7 +604,11 @@ class TestMCPServer(unittest.TestCase):
 
         list_res = mcp_server.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = list_res["result"]["tools"]
-        self.assertGreaterEqual(len(tools), 7)
+        self.assertGreaterEqual(len(tools), 10)
+        tool_names = {t["name"] for t in tools}
+        self.assertIn("social_ops_complete_task", tool_names)
+        self.assertIn("social_ops_list_tasks", tool_names)
+        self.assertIn("social_ops_autofix_content", tool_names)
 
         tpl_res = mcp_server.handle_request(
             {
@@ -590,6 +635,86 @@ class TestMCPServer(unittest.TestCase):
         )
         comp_payload = json.loads(comp_res["result"]["content"][0]["text"])
         self.assertFalse(comp_payload["passed"])
+
+    def test_mcp_zero_copy_complete_task_and_autofix(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            orig_rt = router.RUNTIME_DIR
+            orig_tasks = router.TASKS_DIR
+            orig_sdb_rt = state_db.RUNTIME_DIR
+            orig_db = state_db.DEFAULT_DB_PATH
+            router.RUNTIME_DIR = rt
+            router.TASKS_DIR = rt / "tasks"
+            state_db.RUNTIME_DIR = rt
+            state_db.DEFAULT_DB_PATH = rt / "state.db"
+            try:
+                brief_res = mcp_server.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 20,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "social_ops_route_topic",
+                            "arguments": {"topic": "MCP零粘贴自动化闭环", "platforms": ["x", "xiaohongshu"]},
+                        },
+                    }
+                )
+                self.assertFalse(brief_res["result"]["isError"])
+                task_id = json.loads(brief_res["result"]["content"][0]["text"])["task_id"]
+
+                pending_res = mcp_server.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 21,
+                        "method": "tools/call",
+                        "params": {"name": "social_ops_list_tasks", "arguments": {"pending_only": True}},
+                    }
+                )
+                pending_ids = [t["task_id"] for t in json.loads(pending_res["result"]["content"][0]["text"])["tasks"]]
+                self.assertIn(task_id, pending_ids)
+
+                complete_res = mcp_server.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 22,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "social_ops_complete_task",
+                            "arguments": {
+                                "task_id": task_id,
+                                "auto_fix": True,
+                                "dispatch_to_studios": True,
+                                "bundle": {
+                                    "x": {
+                                        "main_post": "Zero-copy MCP handoffs eliminate manual copy-paste #MCP",
+                                        "card_headline": "Zero-Copy MCP Handoff",
+                                        "card_metrics": [],
+                                        "reply_angle": "How do you wire local tools into your editor?",
+                                    },
+                                    "xiaohongshu": {
+                                        "format_id": "life_comic",
+                                        "title": "我用MCP做自动排期！！",
+                                        "body": "以前复制粘贴很麻烦，现在一键直达工作台，省心多了。",
+                                        "hashtags": ["#效率日常"],
+                                        "slide_outline": ["封面", "步骤"],
+                                    },
+                                },
+                            },
+                        },
+                    }
+                )
+                self.assertFalse(complete_res["result"]["isError"], complete_res)
+                comp_out = json.loads(complete_res["result"]["content"][0]["text"])
+                self.assertTrue(comp_out["compliance"]["all_passed"], comp_out)
+                self.assertTrue(comp_out["dispatched"]["x"])
+                self.assertTrue(comp_out["dispatched"]["xiaohongshu"])
+                self.assertTrue((rt / "x" / "current_draft.json").is_file())
+                self.assertTrue((rt / "xiaohongshu" / "current_draft.json").is_file())
+            finally:
+                router.RUNTIME_DIR = orig_rt
+                router.TASKS_DIR = orig_tasks
+                state_db.RUNTIME_DIR = orig_sdb_rt
+                state_db.DEFAULT_DB_PATH = orig_db
 
     def test_resources_and_stdio_framing(self) -> None:
         res_list = mcp_server.handle_request({"jsonrpc": "2.0", "id": 10, "method": "resources/list"})

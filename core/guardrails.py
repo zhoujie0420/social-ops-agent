@@ -189,18 +189,21 @@ def auto_fix_content(
     changes: list[str] = []
 
     if plat == "x":
-        stripped_tags = re.sub(r"(?<!\w)#[A-Za-z0-9_]+", "", new_body)
-        if stripped_tags != new_body:
-            new_body = stripped_tags
+        stripped_tags_t = re.sub(r"(?<!\w)#[A-Za-z0-9_]+", "", new_title)
+        stripped_tags_b = re.sub(r"(?<!\w)#[A-Za-z0-9_]+", "", new_body)
+        if stripped_tags_t != new_title or stripped_tags_b != new_body:
+            new_title, new_body = stripped_tags_t, stripped_tags_b
             changes.append("Removed disallowed #hashtags from X post")
         if not is_reply:
-            stripped_urls = re.sub(r"https?://\S+", "", new_body)
-            if stripped_urls != new_body:
-                new_body = stripped_urls
+            stripped_urls_t = re.sub(r"https?://\S+", "", new_title)
+            stripped_urls_b = re.sub(r"https?://\S+", "", new_body)
+            if stripped_urls_t != new_title or stripped_urls_b != new_body:
+                new_title, new_body = stripped_urls_t, stripped_urls_b
                 changes.append("Removed external URLs from original X post")
         for phrase in policy.get("banned_phrases") or []:
-            new_body, hit = _strip_phrase(new_body, phrase)
-            if hit:
+            new_title, hit_t = _strip_phrase(new_title, phrase)
+            new_body, hit_b = _strip_phrase(new_body, phrase)
+            if hit_t or hit_b:
                 changes.append(f"Removed cliché '{phrase}'")
 
     elif plat == "xiaohongshu":

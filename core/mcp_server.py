@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, guardrails, notifier, renderer, router, state_db  # noqa: E402
+from core import __version__, guardrails, notifier, renderer, router, state_db, workspaces  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "social-ops-agent", "version": __version__}
@@ -65,6 +65,59 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "mode": {"type": "string", "enum": ["brief", "api"]},
             },
             "required": ["topic"],
+        },
+    },
+    {
+        "name": "social_ops_autofix_content",
+        "description": "Deterministically strip banned jargon, clichés, disallowed hashtags/URLs, or extra exclamations and return cleaned copy + compliance status.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "platform": {"type": "string", "enum": ["x", "xiaohongshu", "douyin"]},
+                "title": {"type": "string"},
+                "body": {"type": "string"},
+                "format_id": {"type": "string"},
+                "is_reply": {"type": "boolean"},
+            },
+            "required": ["platform"],
+        },
+    },
+    {
+        "name": "social_ops_list_tasks",
+        "description": "List recent multi-platform Creator tasks in the active workspace (including pending $0 Subscription Briefs waiting for JSON completion).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "description": "Maximum number of tasks to return (default 10)"},
+                "pending_only": {"type": "boolean", "description": "If true, return only tasks without a completed bundle yet"},
+            },
+        },
+    },
+    {
+        "name": "social_ops_complete_task",
+        "description": "Zero-copy task completion for $0 Subscription Agent Mode: write a finished 3-platform JSON bundle directly back to runtime/tasks/<task_id>.json, run offline compliance guardrails, optionally auto-fix violations, and optionally dispatch directly into X/Xiaohongshu/Douyin Studios.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string", "description": "Target Creator task_id created by social_ops_route_topic or Workbench"},
+                "bundle": {
+                    "type": "object",
+                    "description": "Structured 3-platform JSON bundle object matching {x, xiaohongshu, douyin}",
+                },
+                "raw_json": {
+                    "type": "string",
+                    "description": "Optional raw JSON string (or fenced markdown JSON) if not passing bundle as an object",
+                },
+                "auto_fix": {
+                    "type": "boolean",
+                    "description": "If true and compliance fails, run deterministic autofix across all platforms",
+                },
+                "dispatch_to_studios": {
+                    "type": "boolean",
+                    "description": "If true, dispatch the saved bundle directly into X, Xiaohongshu, and Douyin Studios",
+                },
+            },
+            "required": ["task_id"],
         },
     },
     {
@@ -172,6 +225,56 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
         if mode == "api":
             return router.generate_via_api(topic=topic, angle=angle, platforms=plats)
         return router.build_multiplatform_brief(topic=topic, angle=angle, platforms=plats)
+
+    if name == "social_ops_autofix_content":
+        return guardrails.auto_fix_content(
+            platform=str(args.get("platform") or "").strip().lower(),
+            title=str(args.get("title") or ""),
+            body=str(args.get("body") or ""),
+            format_id=str(args.get("format_id") or ""),
+            is_reply=bool(args.get("is_reply")),
+        )
+
+    if name == "social_ops_list_tasks":
+        limit = max(1, min(int(args.get("limit") or 10), 50))
+        pending_only = bool(args.get("pending_only"))
+        tasks = router.list_tasks(limit=limit)
+        if pending_only:
+            tasks = [t for t in tasks if not t.get("bundle")]
+        summaries = [
+            {
+                "task_id": t.get("task_id"),
+                "topic": t.get("topic"),
+                "angle": t.get("angle"),
+                "platforms": t.get("platforms"),
+                "mode": t.get("mode"),
+                "created_at": t.get("created_at"),
+                "has_bundle": bool(t.get("bundle")),
+                "all_passed": bool((t.get("compliance") or {}).get("all_passed")) if t.get("bundle") else None,
+            }
+            for t in tasks
+        ]
+        return {"tasks": summaries}
+
+    if name == "social_ops_complete_task":
+        task_id = str(args.get("task_id") or "").strip()
+        if not task_id:
+            raise ValueError("task_id is required")
+        raw_payload = args.get("bundle") if args.get("bundle") is not None else args.get("raw_json")
+        if raw_payload is None or (isinstance(raw_payload, str) and not raw_payload.strip()):
+            raise ValueError("Either bundle (object) or raw_json (string) is required")
+        task = router.import_agent_result(task_id, raw_payload)
+        if bool(args.get("auto_fix")) and not (task.get("compliance") or {}).get("all_passed"):
+            task = router.autofix_task_bundle(task_id)
+        result: dict[str, Any] = {
+            "ok": True,
+            "task_id": task_id,
+            "compliance": task.get("compliance"),
+            "autofix_changes": task.get("autofix_changes") or {},
+        }
+        if bool(args.get("dispatch_to_studios")):
+            result["dispatched"] = router.dispatch_task_to_studios(task_id).get("dispatched")
+        return result
 
     if name == "social_ops_list_calendar":
         month = str(args.get("month") or "").strip() or None
@@ -286,6 +389,7 @@ def _write_message(msg: dict[str, Any], framed: bool) -> None:
 
 def serve_stdio() -> int:
     """Run JSON-RPC 2.0 MCP server over stdin/stdout (supports LSP Content-Length and NDJSON)."""
+    workspaces.apply_active_workspace()
     buf_in = sys.stdin.buffer
     while True:
         first_line = buf_in.readline()
