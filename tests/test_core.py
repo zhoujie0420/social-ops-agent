@@ -294,10 +294,13 @@ class TestRouterBriefAndImport(unittest.TestCase):
                 xhs_saved = json.loads((rt / "xiaohongshu" / "current_draft.json").read_text(encoding="utf-8"))
                 self.assertEqual(xhs_saved["format_id"], "memo_dark")
 
-                # Verify Studio draft version history snapshot & rollback for X and XHS
+                # Verify Studio draft version history snapshot, side-by-side diff, and rollback for X and XHS
                 router.save_x_draft_files({"main_post": "Revision 2 post", "card_headline": "Rev 2", "card_style": "clean_saas"})
                 x_hist = router.list_draft_history("x")
                 self.assertEqual(len(x_hist), 1)
+                x_diff = router.diff_draft_version("x", x_hist[0]["version_id"])
+                self.assertTrue(x_diff["ok"])
+                self.assertGreaterEqual(x_diff["changed_count"], 2)
                 rb_x = router.rollback_draft("x", x_hist[0]["version_id"])
                 self.assertTrue(rb_x["ok"])
                 self.assertEqual(rb_x["draft"]["card_style"], "editorial_paper")
@@ -305,6 +308,9 @@ class TestRouterBriefAndImport(unittest.TestCase):
                 router.save_xhs_draft_files({"format_id": "life_comic", "title": "第二版标题", "body": "第二版正文"})
                 xhs_hist = router.list_draft_history("xiaohongshu")
                 self.assertEqual(len(xhs_hist), 1)
+                xhs_diff = router.diff_draft_version("xiaohongshu", xhs_hist[0]["version_id"])
+                self.assertTrue(xhs_diff["ok"])
+                self.assertGreaterEqual(xhs_diff["changed_count"], 2)
                 rb_xhs = router.rollback_draft("xiaohongshu", xhs_hist[0]["version_id"])
                 self.assertTrue(rb_xhs["ok"])
                 self.assertEqual(rb_xhs["draft"]["format_id"], "memo_dark")
@@ -313,6 +319,10 @@ class TestRouterBriefAndImport(unittest.TestCase):
                 self.assertEqual(len(sched_res["created"]), 3)
                 cal_dec20 = [it for it in state_db.list_calendar_items(db_path=db_path) if it["date_key"] == "2026-12-20"]
                 self.assertEqual(len(cal_dec20), 3)
+
+                del_res = router.delete_task(task_id)
+                self.assertTrue(del_res["ok"])
+                self.assertFalse((tasks_dir / f"{task_id}.json").exists())
             finally:
                 router.RUNTIME_DIR = orig_rt
                 router.TASKS_DIR = orig_tasks
@@ -400,11 +410,26 @@ class TestDemoServerHTTP(unittest.TestCase):
         nh = json.loads(raw_nh.decode("utf-8"))
         self.assertGreaterEqual(len(nh["history"]), 2)
 
-        for hist_ep in ("/api/studio/x/history", "/api/studio/xiaohongshu/history"):
+        for hist_ep, diff_ep in (
+            ("/api/studio/x/history", "/api/studio/x/diff"),
+            ("/api/studio/xiaohongshu/history", "/api/studio/xiaohongshu/diff"),
+        ):
             st_dh, _, raw_dh = self._get(hist_ep)
             self.assertEqual(st_dh, 200)
             dh = json.loads(raw_dh.decode("utf-8"))
             self.assertGreaterEqual(len(dh["history"]), 2)
+
+            req_diff = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}{diff_ep}",
+                data=json.dumps({"version_id": dh["history"][0]["version_id"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.opener.open(req_diff, timeout=5) as resp_diff:
+                self.assertEqual(resp_diff.status, 200)
+                diff_body = json.loads(resp_diff.read().decode("utf-8"))
+                self.assertTrue(diff_body["ok"])
+                self.assertGreaterEqual(len(diff_body["fields"]), 4)
 
         st_tpl, _, raw_tpl = self._get("/api/templates")
         self.assertEqual(st_tpl, 200)
@@ -447,6 +472,8 @@ class TestDemoServerHTTP(unittest.TestCase):
             "/api/router/autofix-task",
             "/api/router/apply-presets",
             "/api/router/schedule-task",
+            "/api/workspaces/import",
+            "/api/tasks/delete",
         ):
             method = "PUT" if "accounts" in bad_url else "POST"
             req = urllib.request.Request(
@@ -545,6 +572,24 @@ class TestWorkspacesAndTemplates(unittest.TestCase):
                     self.assertIn("workspace_templates.json", names)
                     self.assertIn("workspace_manifest.json", names)
                     self.assertNotIn("accounts.local.yaml", names)
+                # Verify ZIP backup restore into a fresh isolated workspace + security checks
+                restored = workspaces.import_workspace_zip(zbytes, target_slug="brand-restored", target_name="Restored Brand")
+                self.assertTrue(restored["ok"])
+                self.assertEqual(restored["slug"], "brand-restored")
+                self.assertEqual(restored["active"], "brand-restored")
+                self.assertIn("x/current_draft.json", restored["restored_files"])
+                self.assertIn("workspace_templates.json", restored["restored_files"])
+                self.assertTrue((base_rt / "workspaces" / "brand-restored" / "x" / "current_draft.json").is_file())
+
+                # Reject path traversal in malicious ZIP
+                evil_buf = io.BytesIO()
+                with zipfile.ZipFile(evil_buf, "w") as ezf:
+                    ezf.writestr("../escape.txt", "nope")
+                with self.assertRaises(ValueError):
+                    workspaces.import_workspace_zip(evil_buf.getvalue(), target_slug="evil-ws")
+
+                workspaces.delete_workspace("brand-restored")
+                workspaces.switch_workspace("brand-alpha")
                 workspaces.delete_preset("Alpha Backup Preset", "x")
 
                 with self.assertRaises(ValueError):
@@ -591,10 +636,12 @@ class TestWorkspacesAndTemplates(unittest.TestCase):
             self.assertIn(f"Skin {style_id}", x_html)
 
         fmt, slides_html = renderer.build_xhs_slides_html(
-            {"format_id": "vs_compare", "title": "实测对比", "slides": ["第一页", "第二页"]}
+            {"format_id": "vs_compare", "title": "实测对比", "slides": ["第一页", "第二页"]},
+            footer_tag_override="咖啡品牌官号",
         )
         self.assertEqual(fmt, "vs_compare")
         self.assertEqual(len(slides_html), 2)
+        self.assertIn("咖啡品牌官号", slides_html[0])
 
 
 class TestMCPServer(unittest.TestCase):

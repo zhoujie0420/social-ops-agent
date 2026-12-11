@@ -654,13 +654,15 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def _read_json_body(self) -> dict[str, Any] | None:
+    def _read_json_body(self, max_bytes: int = 2_000_000) -> dict[str, Any] | None:
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
-        if length <= 0 or length > 2_000_000:
+        if length <= 0:
             return {}
+        if length > max_bytes:
+            return None
         raw = self.rfile.read(length)
         try:
             obj = json.loads(raw.decode("utf-8"))
@@ -867,7 +869,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         global DEMO_PROFILE
         path = urlparse(self.path).path
-        if FORCE_DEMO_MODE and path not in ("/api/compliance/check", "/api/compliance/autofix", "/api/studio/preview-html", "/api/demo/profile"):
+        if FORCE_DEMO_MODE and path not in (
+            "/api/compliance/check",
+            "/api/compliance/autofix",
+            "/api/studio/preview-html",
+            "/api/studio/x/diff",
+            "/api/studio/xiaohongshu/diff",
+            "/api/demo/profile",
+        ):
             self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
             return
         if path == "/api/demo/profile":
@@ -909,13 +918,35 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     {"ok": True, "platform": "x", "card_style": style_id, "width": 1200, "height": 675, "html": page_html},
                 )
             elif plat == "xiaohongshu":
-                fmt, slides_html = renderer.build_xhs_slides_html(draft)
+                fmt, slides_html = renderer.build_xhs_slides_html(
+                    draft,
+                    footer_tag_override=demo_profiles.get_demo_xhs_name(DEMO_PROFILE) if FORCE_DEMO_MODE else None,
+                )
                 self._send_json(
                     200,
                     {"ok": True, "platform": "xiaohongshu", "format_id": fmt, "width": 900, "height": 1200, "slides_html": slides_html},
                 )
             else:
                 self._send_json(400, {"error": f"Preview unsupported for platform: {plat}"})
+            return
+        if path in ("/api/studio/x/diff", "/api/studio/xiaohongshu/diff"):
+            plat = "x" if path == "/api/studio/x/diff" else "xiaohongshu"
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            version_id = str(body.get("version_id") or "").strip()
+            cur_draft = body.get("current_draft") if isinstance(body.get("current_draft"), dict) else None
+            if FORCE_DEMO_MODE:
+                self._send_json(200, demo_profiles.get_demo_draft_diff(DEMO_PROFILE, plat, version_id, current_draft=cur_draft))
+                return
+            try:
+                res = router.diff_draft_version(plat, version_id, current_draft=cur_draft)
+                self._send_json(200, res)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             return
         if path == "/api/sync":
             counts = state_db.ingest_all()
@@ -1325,6 +1356,40 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             try:
                 reg = workspaces.switch_workspace(str(body.get("slug") or "default"))
                 self._send_json(200, {"ok": True, **reg})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/tasks/delete":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                res = router.delete_task(str(body.get("task_id") or ""))
+                self._send_json(200, res)
+            except FileNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/workspaces/import":
+            body = self._read_json_body(max_bytes=28_000_000)
+            if body is None:
+                self._send_json(400, {"error": "Invalid or oversized JSON body (max 20 MB ZIP)"})
+                return
+            b64_raw = str(body.get("zip_base64") or "").strip()
+            if not b64_raw:
+                self._send_json(400, {"error": "zip_base64 is required"})
+                return
+            if "," in b64_raw and b64_raw.startswith("data:"):
+                b64_raw = b64_raw.split(",", 1)[1]
+            try:
+                raw_zip = base64.b64decode(b64_raw, validate=True)
+                res = workspaces.import_workspace_zip(
+                    raw_zip,
+                    target_slug=str(body.get("slug") or "").strip() or None,
+                    target_name=str(body.get("name") or "").strip() or None,
+                    overwrite=bool(body.get("overwrite")),
+                )
+                self._send_json(200, res)
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
         elif path == "/api/workspaces/delete":

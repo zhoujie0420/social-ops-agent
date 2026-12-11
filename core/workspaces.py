@@ -212,6 +212,11 @@ def export_workspace_zip(slug: str | None = None) -> tuple[str, bytes]:
             (ws_runtime / "x" / "daily_drafts.md", "x/daily_drafts.md"),
             (ws_runtime / "xiaohongshu" / "current_draft.json", "xiaohongshu/current_draft.json"),
         ]
+        for plat in ("x", "xiaohongshu"):
+            hist_dir = ws_runtime / plat / "history"
+            if hist_dir.is_dir():
+                for hf in sorted(hist_dir.glob("rev_*.json"))[-15:]:
+                    candidates.append((hf, f"{plat}/history/{hf.name}"))
         tasks_dir = ws_runtime / "tasks"
         if tasks_dir.is_dir():
             for tf in sorted(tasks_dir.glob("*.json"))[-30:]:
@@ -235,6 +240,142 @@ def export_workspace_zip(slug: str | None = None) -> tuple[str, bytes]:
         zf.writestr("workspace_manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
     return f"{clean}-workspace-backup.zip", buf.getvalue()
+
+
+_RESTORE_ALLOWED_RE = re.compile(
+    r"^(?:"
+    r"state\.db"
+    r"|workspace_templates\.json"
+    r"|x/current_draft\.json"
+    r"|x/daily_drafts\.md"
+    r"|x/history/rev_[A-Za-z0-9_-]+\.json"
+    r"|xiaohongshu/current_draft\.json"
+    r"|xiaohongshu/history/rev_[A-Za-z0-9_-]+\.json"
+    r"|tasks/[A-Za-z0-9_-]+\.json"
+    r"|douyin/drafts/[A-Za-z0-9_-]+/episode\.json"
+    r")$"
+)
+
+
+def import_workspace_zip(
+    zip_bytes: bytes,
+    *,
+    target_slug: str | None = None,
+    target_name: str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Safely restore a sanitized workspace backup ZIP into a new or existing workspace.
+
+    Strictly whitelists non-secret runtime files, blocks path traversal / symlinks / zip bombs,
+    and never writes accounts.local.yaml or executable files.
+    """
+    if not zip_bytes:
+        raise ValueError("Backup ZIP payload is empty.")
+    if len(zip_bytes) > 20 * 1024 * 1024:
+        raise ValueError("Backup ZIP exceeds 20 MB safety limit.")
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("Invalid ZIP archive.") from exc
+
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > 500:
+            raise ValueError("Backup ZIP contains too many entries (max 500).")
+
+        total_uncompressed = 0
+        manifest_slug = ""
+        files_to_write: list[tuple[str, bytes]] = []
+        skipped: list[str] = []
+
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = info.filename.replace("\\", "/").lstrip("/")
+            if ".." in Path(name).parts or name.startswith("/"):
+                raise ValueError(f"Unsafe path in ZIP archive: {info.filename}")
+            # Reject Unix symlinks (mode 0120000)
+            unix_mode = info.external_attr >> 16
+            if unix_mode and (unix_mode & 0o170000) == 0o120000:
+                raise ValueError(f"Symlink entries are not allowed in backup ZIP: {info.filename}")
+
+            total_uncompressed += info.file_size
+            if total_uncompressed > 50 * 1024 * 1024:
+                raise ValueError("Backup ZIP uncompressed payload exceeds 50 MB safety limit.")
+
+            if name == "workspace_manifest.json":
+                try:
+                    m = json.loads(zf.read(info).decode("utf-8"))
+                    if isinstance(m, dict) and isinstance(m.get("workspace"), str):
+                        manifest_slug = m["workspace"].strip().lower()
+                except Exception:
+                    pass
+                continue
+
+            if not _RESTORE_ALLOWED_RE.match(name):
+                skipped.append(name)
+                continue
+
+            data = zf.read(info)
+            if name == "state.db" and not data.startswith(b"SQLite format 3\x00"):
+                raise ValueError("Invalid state.db file inside backup ZIP (missing SQLite header).")
+            if name.endswith(".json"):
+                try:
+                    json.loads(data.decode("utf-8"))
+                except Exception as exc:
+                    raise ValueError(f"Invalid JSON inside backup ZIP ({name}): {exc}") from exc
+
+            files_to_write.append((name, data))
+
+    if not files_to_write:
+        raise ValueError("No restorable workspace files found in backup ZIP.")
+
+    reg = _load_registry()
+    desired_slug = (target_slug or "").strip().lower()
+    if not desired_slug:
+        base_candidate = manifest_slug if (manifest_slug and manifest_slug != "default" and SLUG_RE.match(manifest_slug)) else "restored"
+        desired_slug = base_candidate
+        idx = 2
+        existing_slugs = {w.get("slug") for w in reg["workspaces"]}
+        while desired_slug in existing_slugs:
+            desired_slug = f"{base_candidate[:26]}-{idx}"
+            idx += 1
+
+    existing = next((w for w in reg["workspaces"] if w.get("slug") == desired_slug), None)
+    created_new = False
+    if existing:
+        if not overwrite:
+            raise ValueError(f"Workspace '{desired_slug}' already exists. Enable overwrite or choose a new slug.")
+    else:
+        create_workspace(
+            slug=desired_slug,
+            name=(target_name or "").strip() or f"已恢复：{desired_slug}",
+            description="从脱敏备份 ZIP 恢复的工作区",
+        )
+        created_new = True
+
+    ws_runtime, _ = get_workspace_paths(desired_slug)
+    ws_runtime.mkdir(parents=True, exist_ok=True)
+    restored_paths: list[str] = []
+    for rel_name, raw_bytes in files_to_write:
+        dest = (ws_runtime / rel_name).resolve()
+        if not dest.is_relative_to(ws_runtime):
+            raise ValueError(f"Unsafe target path: {rel_name}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(raw_bytes)
+        restored_paths.append(rel_name)
+
+    final_reg = switch_workspace(desired_slug)
+    return {
+        "ok": True,
+        "slug": desired_slug,
+        "created_new": created_new,
+        "restored_count": len(restored_paths),
+        "restored_files": restored_paths,
+        "skipped_files": skipped,
+        **final_reg,
+    }
 
 
 def _presets_path() -> Path:

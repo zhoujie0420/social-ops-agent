@@ -51,6 +51,15 @@ def get_demo_handle(profile: str = "default") -> str:
     return "@demo_ai_builder"
 
 
+def get_demo_xhs_name(profile: str = "default") -> str:
+    prof = normalize_profile(profile)
+    if prof == "crossborder":
+        return "AeroBrew 桌面咖啡角"
+    if prof == "mcn":
+        return "星火 MCN 选品实测"
+    return "AI日常观察室"
+
+
 def get_demo_presets(profile: str = "default") -> list[dict[str, Any]]:
     prof = normalize_profile(profile)
     if prof == "crossborder":
@@ -920,3 +929,71 @@ def get_demo_draft_history(profile: str = "default", platform: str = "x") -> lis
         {"version_id": "rev_20261209_094500_demo01", "saved_at": "2026-12-09T09:45:00+08:00", "label": "下班后让AI帮我想个不尴尬的理由", "style": "life_comic", "status": "draft"},
         {"version_id": "rev_20261208_193000_demo02", "saved_at": "2026-12-08T19:30:00+08:00", "label": "周末用AI整理一周账单的真实体验", "style": "memo_dark", "status": "published"},
     ]
+
+
+def get_demo_draft_diff(
+    profile: str,
+    platform: str,
+    version_id: str,
+    current_draft: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    prof = normalize_profile(profile)
+    plat = (platform or "x").strip().lower()
+    hist = get_demo_draft_history(prof, plat)
+    hit = next((h for h in hist if h["version_id"] == version_id), hist[0] if hist else None)
+    cur = current_draft or (get_demo_drafts(prof).get(plat, {}).get("draft") or {})
+
+    if plat == "x":
+        old_draft = {
+            "card_style": hit["style"] if hit else "editorial_paper",
+            "card_headline": hit["label"] if hit else "Previous Headline",
+            "main_post": "Earlier draft revision: watching real yields and overnight depth before sizing risk across Q4.",
+            "desk_note": "Previous snapshot desk note.",
+            "card_metrics": [{"label": "PREV METRIC", "value": "3.8%", "sub": "Prior snapshot"}],
+        }
+        specs = [
+            ("card_style", "卡片皮肤 (card_style)"),
+            ("card_headline", "卡片标题 (Headline)"),
+            ("main_post", "纯英文主贴 (main_post)"),
+            ("desk_note", "底部备注 (desk_note)"),
+        ]
+    else:
+        old_draft = {
+            "format_id": hit["style"] if hit else "memo_dark",
+            "title": hit["label"] if hit else "上一版小红书标题",
+            "body": "上一版草稿正文：下班太累了，随手记了一条真实生活省心小经验，还没加细节对比。",
+            "hashtags": ["#普通人用AI", "#效率日常"],
+            "slides": ["上一版封面文案", "上一版第二页切片"],
+        }
+        specs = [
+            ("format_id", "视觉版式 (format_id)"),
+            ("title", "笔记标题 (title)"),
+            ("body", "笔记正文 (body)"),
+            ("hashtags", "话题标签 (hashtags)"),
+            ("slides", "分卡文案 (slides)"),
+        ]
+
+    def _fmt(v: Any) -> str:
+        if isinstance(v, list):
+            return "\n".join(str(x) for x in v)
+        return str(v or "")
+
+    fields = []
+    changed_count = 0
+    for key, label in specs:
+        old_txt = _fmt(old_draft.get(key))
+        cur_txt = _fmt(cur.get(key))
+        changed = old_txt.strip() != cur_txt.strip()
+        if changed:
+            changed_count += 1
+        fields.append({"key": key, "label": label, "old": old_txt, "current": cur_txt, "changed": changed})
+
+    return {
+        "ok": True,
+        "platform": plat,
+        "version_id": hit["version_id"] if hit else version_id,
+        "saved_at": hit["saved_at"] if hit else "",
+        "label": hit["label"] if hit else "",
+        "changed_count": changed_count,
+        "fields": fields,
+    }

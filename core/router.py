@@ -634,6 +634,22 @@ def generate_via_api(
     return task
 
 
+def delete_task(task_id: str) -> dict[str, Any]:
+    """Delete a saved Creator task (.json and .md) from runtime/tasks/."""
+    tid = (task_id or "").strip()
+    if not re.fullmatch(r"task_[A-Za-z0-9_-]+", tid):
+        raise ValueError(f"Invalid task_id: {task_id}")
+    tasks_root = TASKS_DIR.resolve()
+    json_path = (tasks_root / f"{tid}.json").resolve()
+    md_path = (tasks_root / f"{tid}.md").resolve()
+    if not json_path.is_relative_to(tasks_root) or not json_path.is_file():
+        raise FileNotFoundError(f"Task not found: {tid}")
+    json_path.unlink(missing_ok=True)
+    if md_path.is_relative_to(tasks_root):
+        md_path.unlink(missing_ok=True)
+    return {"ok": True, "deleted": tid}
+
+
 def list_tasks(limit: int = 15) -> list[dict[str, Any]]:
     if not TASKS_DIR.exists():
         return []
@@ -877,6 +893,94 @@ def rollback_draft(platform: str, version_id: str) -> dict[str, Any]:
         "restored_version": vid,
         "draft": res["draft"],
         "history": list_draft_history(plat),
+    }
+
+
+def _fmt_diff_val(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, list):
+        if all(isinstance(x, str) for x in val):
+            return "\n".join(val)
+        return json.dumps(val, ensure_ascii=False, indent=2)
+    if isinstance(val, dict):
+        return json.dumps(val, ensure_ascii=False, indent=2)
+    return str(val)
+
+
+def diff_draft_version(
+    platform: str,
+    version_id: str,
+    current_draft: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a structured field-by-field comparison between a saved revision and current draft."""
+    plat = (platform or "").strip().lower()
+    if plat not in ("x", "xiaohongshu"):
+        raise ValueError(f"Draft diff unsupported for platform: {platform}")
+    vid = (version_id or "").strip()
+    if not re.fullmatch(r"rev_[A-Za-z0-9_-]+", vid):
+        raise ValueError(f"Invalid version_id: {version_id}")
+
+    hist_dir = (RUNTIME_DIR / plat / "history").resolve()
+    rev_file = (hist_dir / f"{vid}.json").resolve()
+    if not rev_file.is_relative_to(hist_dir) or not rev_file.is_file():
+        raise FileNotFoundError(f"Draft revision not found: {vid}")
+
+    rec = json.loads(rev_file.read_text(encoding="utf-8"))
+    old_draft = rec.get("draft")
+    if not isinstance(old_draft, dict):
+        raise ValueError(f"Corrupted draft revision: {vid}")
+
+    if isinstance(current_draft, dict):
+        cur = current_draft
+    else:
+        cur_path = RUNTIME_DIR / plat / "current_draft.json"
+        cur = json.loads(cur_path.read_text(encoding="utf-8")) if cur_path.is_file() else {}
+
+    field_specs = (
+        [
+            ("card_style", "卡片皮肤 (card_style)"),
+            ("card_headline", "卡片标题 (Headline)"),
+            ("main_post", "纯英文主贴 (main_post)"),
+            ("desk_note", "底部备注 (desk_note)"),
+            ("card_metrics", "卡片指标 (card_metrics)"),
+        ]
+        if plat == "x"
+        else [
+            ("format_id", "视觉版式 (format_id)"),
+            ("title", "笔记标题 (title)"),
+            ("body", "笔记正文 (body)"),
+            ("hashtags", "话题标签 (hashtags)"),
+            ("slides", "分卡文案 (slides)"),
+        ]
+    )
+
+    fields: list[dict[str, Any]] = []
+    changed_count = 0
+    for key, label in field_specs:
+        old_txt = _fmt_diff_val(old_draft.get(key))
+        new_txt = _fmt_diff_val(cur.get(key))
+        changed = old_txt.strip() != new_txt.strip()
+        if changed:
+            changed_count += 1
+        fields.append(
+            {
+                "key": key,
+                "label": label,
+                "old": old_txt,
+                "current": new_txt,
+                "changed": changed,
+            }
+        )
+
+    return {
+        "ok": True,
+        "platform": plat,
+        "version_id": vid,
+        "saved_at": str(rec.get("saved_at") or ""),
+        "label": str(rec.get("label") or ""),
+        "changed_count": changed_count,
+        "fields": fields,
     }
 
 

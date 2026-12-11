@@ -485,7 +485,11 @@ def _build_xhs_slide_html(
 """
 
 
-def build_xhs_slides_html(draft_data: dict[str, Any]) -> tuple[str, list[str]]:
+def build_xhs_slides_html(
+    draft_data: dict[str, Any],
+    *,
+    footer_tag_override: str | None = None,
+) -> tuple[str, list[str]]:
     """Build 1-4 Xiaohongshu 900x1200 slide HTML documents without touching disk."""
     fmt = str(draft_data.get("format_id") or "life_comic").strip()
     if fmt not in XHS_THEMES:
@@ -493,7 +497,13 @@ def build_xhs_slides_html(draft_data: dict[str, Any]) -> tuple[str, list[str]]:
     theme = XHS_THEMES[fmt]
     title = str(draft_data.get("title") or "AI 日常小切片").strip()
     body = str(draft_data.get("body") or "").strip()
-    footer_tag = str(draft_data.get("footer_tag") or "AI日常笔记")
+    if footer_tag_override is not None:
+        footer_tag = footer_tag_override
+    elif str(draft_data.get("footer_tag") or "").strip():
+        footer_tag = str(draft_data["footer_tag"]).strip()
+    else:
+        local_name = _read_local_handle("xiaohongshu", "").strip()
+        footer_tag = local_name if (local_name and not local_name.startswith("<")) else "生活实测笔记"
 
     raw_slides = draft_data.get("slides") or []
     slides = [str(s).strip() for s in raw_slides if str(s).strip()]

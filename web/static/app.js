@@ -485,6 +485,8 @@ function renderBeatItemHtml(b, idx) {
         <span>幕 ${esc(b.id || String(idx + 1).padStart(2, "0"))}</span>
         <div class="btn-row">
           <select class="select-input dy-beat-layout" style="width:auto; padding:3px 8px; font-size:11px;">${opts}${extraOption}</select>
+          <button type="button" class="btn btn-ghost dy-beat-up" style="padding:3px 6px; font-size:11px;" title="上移本幕">↑</button>
+          <button type="button" class="btn btn-ghost dy-beat-down" style="padding:3px 6px; font-size:11px;" title="下移本幕">↓</button>
           <button type="button" class="btn btn-ghost dy-beat-del" style="padding:3px 7px; font-size:11px;" title="删除本幕">🗑</button>
         </div>
       </div>
@@ -562,19 +564,42 @@ document.getElementById("dy-beats-list").addEventListener("input", (e) => {
   }
 });
 
-document.getElementById("dy-beats-list").addEventListener("click", (e) => {
-  const del = e.target.closest(".dy-beat-del");
-  if (!del) return;
+function renumberDouyinBeats() {
   const list = document.getElementById("dy-beats-list");
-  if (list.querySelectorAll(".beat-item").length <= 1) {
-    return showToast("至少保留 1 幕脚本");
-  }
-  del.closest(".beat-item").remove();
   [...list.querySelectorAll(".beat-item")].forEach((el, i) => {
     el.dataset.beatIdx = String(i);
     el.querySelector(".beat-head span").textContent = `幕 ${String(i + 1).padStart(2, "0")}`;
   });
   updateDouyinDurationEstimate();
+}
+
+document.getElementById("dy-beats-list").addEventListener("click", (e) => {
+  const list = document.getElementById("dy-beats-list");
+  const up = e.target.closest(".dy-beat-up");
+  if (up) {
+    const item = up.closest(".beat-item");
+    if (item && item.previousElementSibling?.classList.contains("beat-item")) {
+      list.insertBefore(item, item.previousElementSibling);
+      renumberDouyinBeats();
+    }
+    return;
+  }
+  const down = e.target.closest(".dy-beat-down");
+  if (down) {
+    const item = down.closest(".beat-item");
+    if (item && item.nextElementSibling?.classList.contains("beat-item")) {
+      list.insertBefore(item.nextElementSibling, item);
+      renumberDouyinBeats();
+    }
+    return;
+  }
+  const del = e.target.closest(".dy-beat-del");
+  if (!del) return;
+  if (list.querySelectorAll(".beat-item").length <= 1) {
+    return showToast("至少保留 1 幕脚本");
+  }
+  del.closest(".beat-item").remove();
+  renumberDouyinBeats();
 });
 
 document.getElementById("btn-dy-add-beat").addEventListener("click", () => {
@@ -814,6 +839,60 @@ document.getElementById("btn-x-mark").addEventListener("click", async () => {
   }
 });
 
+function renderDraftDiffPanel(panelId, platform, data) {
+  const panel = document.getElementById(panelId);
+  if (!panel) return;
+  const fields = data.fields || [];
+  const rowsHtml = fields.map((f) => `
+    <div class="diff-field ${f.changed ? "is-changed" : ""}">
+      <div class="diff-field-title">
+        <span>${esc(f.label)}</span>
+        <span class="badge ${f.changed ? "badge-warn" : "badge-ok"}">${f.changed ? "有变更" : "一致"}</span>
+      </div>
+      <div class="diff-cols">
+        <div class="diff-col diff-col-old">
+          <div class="diff-col-tag">历史快照 (${esc((data.saved_at || "").replace("T", " ").slice(5, 16) || data.version_id)})</div>
+          <div>${esc(f.old || "（空）")}</div>
+        </div>
+        <div class="diff-col diff-col-cur">
+          <div class="diff-col-tag">当前编辑内容</div>
+          <div>${esc(f.current || "（空）")}</div>
+        </div>
+      </div>
+    </div>
+  `).join("");
+
+  panel.innerHTML = `
+    <div class="diff-head">
+      <div>
+        <strong>🔍 版本差异对比：</strong><code>${esc(data.version_id)}</code>
+        <span class="badge ${data.changed_count ? "badge-warn" : "badge-ok"}">${data.changed_count ? `${data.changed_count} 项字段不同` : "与当前完全一致"}</span>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary diff-act-rollback" data-plat="${esc(platform)}" data-vid="${esc(data.version_id)}" style="padding:4px 10px; font-size:11px;">⏪ 确认回滚到此版本</button>
+        <button type="button" class="btn btn-ghost diff-act-close" style="padding:4px 8px; font-size:11px;">✕ 收起</button>
+      </div>
+    </div>
+    ${rowsHtml}
+  `;
+  panel.classList.remove("hidden");
+}
+
+document.getElementById("btn-x-diff")?.addEventListener("click", async () => {
+  const versionId = document.getElementById("x-history-select")?.value || "";
+  if (!versionId) return showToast("暂无可对比的 X 历史快照");
+  try {
+    const res = await api("/api/studio/x/diff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version_id: versionId, current_draft: collectXDraftForm() }),
+    });
+    renderDraftDiffPanel("x-diff-panel", "x", res);
+  } catch (err) {
+    showToast(`对比失败：${err.message}`);
+  }
+});
+
 document.getElementById("btn-x-rollback")?.addEventListener("click", async () => {
   const versionId = document.getElementById("x-history-select")?.value || "";
   if (!versionId) return showToast("暂无可回滚的 X 草稿历史版本");
@@ -823,6 +902,7 @@ document.getElementById("btn-x-rollback")?.addEventListener("click", async () =>
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ version_id: versionId }),
     });
+    document.getElementById("x-diff-panel")?.classList.add("hidden");
     await loadAll();
     showToast(`⏪ 已回滚 X 草稿至 ${versionId}`);
   } catch (err) {
@@ -981,6 +1061,21 @@ document.getElementById("btn-xhs-mark").addEventListener("click", async () => {
   }
 });
 
+document.getElementById("btn-xhs-diff")?.addEventListener("click", async () => {
+  const versionId = document.getElementById("xhs-history-select")?.value || "";
+  if (!versionId) return showToast("暂无可对比的小红书历史快照");
+  try {
+    const res = await api("/api/studio/xiaohongshu/diff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version_id: versionId, current_draft: collectXhsDraftForm() }),
+    });
+    renderDraftDiffPanel("xhs-diff-panel", "xiaohongshu", res);
+  } catch (err) {
+    showToast(`对比失败：${err.message}`);
+  }
+});
+
 document.getElementById("btn-xhs-rollback")?.addEventListener("click", async () => {
   const versionId = document.getElementById("xhs-history-select")?.value || "";
   if (!versionId) return showToast("暂无可回滚的小红书草稿历史版本");
@@ -990,8 +1085,33 @@ document.getElementById("btn-xhs-rollback")?.addEventListener("click", async () 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ version_id: versionId }),
     });
+    document.getElementById("xhs-diff-panel")?.classList.add("hidden");
     await loadAll();
     showToast(`⏪ 已回滚小红书草稿至 ${versionId}`);
+  } catch (err) {
+    showToast(`回滚失败：${err.message}`);
+  }
+});
+
+document.addEventListener("click", async (e) => {
+  const closeBtn = e.target.closest(".diff-act-close");
+  if (closeBtn) {
+    closeBtn.closest(".diff-panel")?.classList.add("hidden");
+    return;
+  }
+  const rbBtn = e.target.closest(".diff-act-rollback");
+  if (!rbBtn) return;
+  const plat = rbBtn.dataset.plat;
+  const vid = rbBtn.dataset.vid;
+  try {
+    await api(`/api/studio/${plat}/rollback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version_id: vid }),
+    });
+    rbBtn.closest(".diff-panel")?.classList.add("hidden");
+    await loadAll();
+    showToast(`⏪ 已回滚 ${plat} 草稿至 ${vid}`);
   } catch (err) {
     showToast(`回滚失败：${err.message}`);
   }
@@ -1787,10 +1907,11 @@ function renderTasksList() {
             <strong>${esc(t.topic || t.task_id)}</strong>
             <span class="text-muted"> · ${esc(t.task_id)} · ${esc(t.mode)}</span>
           </div>
-          <div>
+          <div class="btn-row">
             <span class="badge ${t.bundle ? (t.compliance?.all_passed ? "badge-ok" : "badge-warn") : "badge-info"}">
               ${t.bundle ? (t.compliance?.all_passed ? "已生成且全通过" : "已生成待修") : "待回传 JSON"}
             </span>
+            <button type="button" class="btn btn-ghost task-del-btn" data-tid="${esc(t.task_id)}" style="padding:3px 7px; font-size:11px;" title="删除此历史任务">🗑</button>
           </div>
         </div>
       `).join("")
@@ -1801,7 +1922,32 @@ document.getElementById("btn-cr-toggle-history")?.addEventListener("click", () =
   document.getElementById("cr-history-drawer")?.classList.toggle("hidden");
 });
 
-document.getElementById("cr-tasks-list").addEventListener("click", (e) => {
+document.getElementById("cr-tasks-list").addEventListener("click", async (e) => {
+  const delBtn = e.target.closest(".task-del-btn");
+  if (delBtn) {
+    e.stopPropagation();
+    const tid = delBtn.dataset.tid;
+    if (!tid || !window.confirm(`确定删除创作任务「${tid}」吗？`)) return;
+    try {
+      await api("/api/tasks/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task_id: tid }),
+      });
+      if (state.currentTask?.task_id === tid) {
+        state.currentTask = null;
+      }
+      state.tasks = (await api("/api/tasks")).tasks || [];
+      renderTasksList();
+      if (!state.currentTask) {
+        renderCreatorTask(state.tasks[0] || null);
+      }
+      showToast(`🗑 已删除任务 ${tid}`);
+    } catch (err) {
+      showToast(`删除失败：${err.message}`);
+    }
+    return;
+  }
   const row = e.target.closest(".task-row");
   if (!row) return;
   const t = (state.tasks || []).find((x) => x.task_id === row.dataset.tid);
@@ -2281,6 +2427,49 @@ document.getElementById("ws-select").addEventListener("change", async (e) => {
 
 document.getElementById("btn-ws-new").addEventListener("click", () => {
   document.getElementById("ws-create-box").classList.toggle("hidden");
+  document.getElementById("ws-import-box")?.classList.add("hidden");
+});
+
+document.getElementById("btn-ws-import-toggle")?.addEventListener("click", () => {
+  document.getElementById("ws-import-box")?.classList.toggle("hidden");
+  document.getElementById("ws-create-box")?.classList.add("hidden");
+});
+
+document.getElementById("btn-ws-import-run")?.addEventListener("click", async () => {
+  const fileInput = document.getElementById("ws-import-file");
+  const file = fileInput?.files?.[0];
+  if (!file) return showToast("请先选择一个脱敏工作区备份 .zip 文件");
+  const slug = document.getElementById("ws-import-slug")?.value.trim() || "";
+  const overwrite = Boolean(document.getElementById("ws-import-overwrite")?.checked);
+  const btn = document.getElementById("btn-ws-import-run");
+  btn.disabled = true;
+  btn.textContent = "恢复中...";
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取本地 ZIP 文件失败"));
+      reader.readAsDataURL(file);
+    });
+    const res = await api("/api/workspaces/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ zip_base64: dataUrl, slug, overwrite }),
+    });
+    fileInput.value = "";
+    if (document.getElementById("ws-import-slug")) document.getElementById("ws-import-slug").value = "";
+    if (document.getElementById("ws-import-overwrite")) document.getElementById("ws-import-overwrite").checked = false;
+    document.getElementById("ws-import-box")?.classList.add("hidden");
+    state.selectedEp = null;
+    state.currentTask = null;
+    await loadAll();
+    showToast(`✅ 已恢复 ${res.restored_count} 个文件并切换至工作区：${res.slug}`);
+  } catch (err) {
+    showToast(`恢复失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "确认恢复并切换";
+  }
 });
 
 document.getElementById("btn-ws-create").addEventListener("click", async () => {

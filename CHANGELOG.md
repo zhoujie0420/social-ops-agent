@@ -2,6 +2,12 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.7.0] - 2026-12-12
+- **Visual Side-by-Side Draft Diff Preview**: Added `router.diff_draft_version()`, `POST /api/studio/{x,xiaohongshu}/diff` (also enabled read-only in `--demo` mode), and inline side-by-side comparison panels (`🔍 对比差异`) inside X and Xiaohongshu Studios so operators inspect exact field changes before confirming rollback.
+- **Safe Workspace Backup ZIP Restore / Import**: Added `workspaces.import_workspace_zip()` and `POST /api/workspaces/import` with strict file-path whitelisting, symlink/path-traversal blocking, SQLite header verification, and secret exclusion (`accounts.local.yaml` never imported); also included `x/history/` & `xiaohongshu/history/` draft snapshots in backup ZIPs and added an `⬆ 恢复备份` drawer in the sidebar.
+- **Xiaohongshu Brand Footer Fix**: Updated `renderer.build_xhs_slides_html()` to read the active workspace's configured `platforms.xiaohongshu.account_name` (and demo brand name in `--demo` mode) instead of hardcoding `"AI日常笔记"`.
+- **Studio & Creator Daily Ergonomics**: Added Douyin beat reordering (`↑` / `↓`) with automatic scene renumbering, and Creator task history cleanup (`router.delete_task`, `POST /api/tasks/delete`, and per-task `🗑` button).
+
 ## [1.6.0] - 2026-12-12
 - **MCP Zero-Copy Task Completion (`core/mcp_server.py`)**: Added `social_ops_complete_task` (write validated 3-platform JSON bundles directly into `runtime/tasks/`, with optional `auto_fix` and `dispatch_to_studios`), `social_ops_list_tasks`, `social_ops_autofix_content`, and active multi-brand workspace auto-binding on MCP stdio startup.
 - **Studio Draft Version History & Rollback**: Automatically snapshots previous X and Xiaohongshu `current_draft.json` revisions into `runtime/{platform}/history/` on every save/dispatch/render (up to 15 revisions), backed by `GET /api/studio/{x,xiaohongshu}/history`, `POST /api/studio/{x,xiaohongshu}/rollback`, and one-click rollback controls in Studio UIs.

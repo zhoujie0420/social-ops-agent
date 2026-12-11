@@ -25,8 +25,15 @@
           <button id="btn-ws-new" class="btn btn-ghost" title="新建客户/品牌工作区">＋</button>
           <button id="btn-ws-delete" class="btn btn-ghost hidden" title="删除当前自定义工作区">🗑</button>
         </div>
-        <div class="ws-row" style="justify-content: space-between;">
-          <a id="btn-ws-export" class="btn btn-ghost" href="/api/workspaces/export" download style="font-size:11px; padding:4px 8px; width:100%; text-align:center;">⬇ 导出脱敏备份 ZIP</a>
+        <div class="ws-row" style="gap:6px;">
+          <a id="btn-ws-export" class="btn btn-ghost" href="/api/workspaces/export" download style="font-size:11px; padding:4px 8px; flex:1; text-align:center;">⬇ 导出备份</a>
+          <button id="btn-ws-import-toggle" class="btn btn-ghost" type="button" style="font-size:11px; padding:4px 8px; flex:1;" title="从脱敏备份 ZIP 恢复工作区">⬆ 恢复备份</button>
+        </div>
+        <div id="ws-import-box" class="ws-create-box hidden">
+          <input id="ws-import-file" class="text-input" type="file" accept=".zip,application/zip" style="font-size:11px; padding:4px;" />
+          <input id="ws-import-slug" class="text-input" type="text" placeholder="目标标识（留空自动生成）" />
+          <label class="checkbox-inline" style="font-size:11px;"><input id="ws-import-overwrite" type="checkbox" /> 覆盖已有同名工作区</label>
+          <button id="btn-ws-import-run" class="btn btn-primary" type="button" style="width:100%;">确认恢复并切换</button>
         </div>
         <div id="ws-create-box" class="ws-create-box hidden">
           <input id="ws-new-slug" class="text-input" type="text" placeholder="英文标识如 brand-coffee" />
@@ -56,7 +63,7 @@
       <div class="sidebar-footer">
         <div class="health-pill" id="sidebar-health">
           <span class="pulse-dot"></span>
-          <span id="sidebar-version-text">Offline Brain v1.6 就绪</span>
+          <span id="sidebar-version-text">Offline Brain v1.7 就绪</span>
         </div>
         <div class="mode-note">
           执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
@@ -375,9 +382,11 @@
                     <button id="btn-x-preset-delete" class="btn btn-ghost" type="button" title="删除选中的品牌预设">🗑</button>
                   </div>
                   <div class="btn-row">
-                    <select id="x-history-select" class="select-input" style="max-width:280px;"></select>
+                    <select id="x-history-select" class="select-input" style="max-width:260px;"></select>
+                    <button id="btn-x-diff" class="btn btn-ghost" type="button">🔍 对比差异</button>
                     <button id="btn-x-rollback" class="btn btn-ghost" type="button">⏪ 回滚历史版本</button>
                   </div>
+                  <div id="x-diff-panel" class="diff-panel hidden"></div>
                   <div class="form-field">
                     <label>中文备忘 / 底部 Desk Note</label>
                     <input id="x-edit-note" class="text-input" type="text" placeholder="Balance sheets beat hype..." />
@@ -446,9 +455,11 @@
                     <button id="btn-xhs-preset-delete" class="btn btn-ghost" type="button" title="删除选中的品牌预设">🗑</button>
                   </div>
                   <div class="btn-row">
-                    <select id="xhs-history-select" class="select-input" style="max-width:280px;"></select>
+                    <select id="xhs-history-select" class="select-input" style="max-width:260px;"></select>
+                    <button id="btn-xhs-diff" class="btn btn-ghost" type="button">🔍 对比差异</button>
                     <button id="btn-xhs-rollback" class="btn btn-ghost" type="button">⏪ 回滚历史版本</button>
                   </div>
+                  <div id="xhs-diff-panel" class="diff-panel hidden"></div>
                   <div class="form-field">
                     <label>笔记正文</label>
                     <textarea id="xhs-edit-body" class="textarea-input" rows="5"></textarea>
