@@ -1306,7 +1306,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 job = res.get("job") or job
                 state_db.update_publish_job(job["id"], status="preparing", worker_id=worker_id)
                 job = state_db.get_publish_job(job["id"]) or job
-            self._send_json(200, {"ok": True, "job": job})
+            creator_url = publisher.CREATOR_URLS.get(job["platform"], "") if job else ""
+            self._send_json(200, {"ok": True, "job": job, "creator_url": creator_url})
             return
         if path == "/api/publish/edge/report":
             if not publisher.verify_edge_token(self.headers.get("Authorization")):

@@ -1220,5 +1220,70 @@ class TestCalendarBatchShift(unittest.TestCase):
             self.assertEqual(after_items[s2["id"]], "2026-12-14")
 
 
+class TestEdgeWorkerScript(unittest.TestCase):
+    def test_edge_worker_claim_download_sanitize_and_report(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("edge_worker", str(REPO_ROOT / "scripts" / "edge_worker.py"))
+        mod = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(mod)
+
+        reported: list[dict[str, object]] = []
+        manifest = {
+            "job_id": "pub_xhs_edge_1",
+            "platform": "xiaohongshu",
+            "creator_url": "https://creator.xiaohongshu.com/publish/publish",
+            "payload": {
+                "title": "家宽节点发布测试",
+                "body": "正文内容测试",
+                "hashtags": ["#AI日常"],
+            },
+            "files": ["card_01.png", "../escape.txt"],
+        }
+
+        def fake_opener(req, timeout):
+            url = req.full_url
+            if url.endswith("/api/publish/edge/claim"):
+                self.assertEqual(req.get_header("Authorization"), "Bearer tok-xyz")
+                return json.dumps(
+                    {
+                        "ok": True,
+                        "job": {"id": "pub_xhs_edge_1", "platform": "xiaohongshu", "title": "家宽节点发布测试"},
+                    }
+                ).encode("utf-8")
+            if url.endswith("/artifact/handoff_manifest.json"):
+                return json.dumps(manifest, ensure_ascii=False).encode("utf-8")
+            if url.endswith("/artifact/card_01.png"):
+                return b"\x89PNG\r\n\x1a\nedge"
+            if url.endswith("/api/publish/edge/report"):
+                body = json.loads(req.data.decode("utf-8"))
+                reported.append(body)
+                return json.dumps({"ok": True, "job": {"id": body["job_id"], "status": body["status"]}}).encode("utf-8")
+            raise AssertionError(f"Unexpected request URL: {url}")
+
+        with tempfile.TemporaryDirectory() as td:
+            client = mod.EdgeWorkerClient("https://ops.example.com", token="tok-xyz", opener=fake_opener)
+            res = mod.process_one_cycle(
+                client,
+                worker_id="home-mac",
+                work_dir=Path(td),
+                platforms=["xiaohongshu"],
+                open_browser=False,
+                interactive=False,
+            )
+            self.assertIsNotNone(res)
+            self.assertEqual(res["status"], "awaiting_confirm")
+            self.assertEqual(res["files"], ["card_01.png"])
+            job_dir = Path(td) / "pub_xhs_edge_1"
+            self.assertTrue((job_dir / "card_01.png").is_file())
+            self.assertFalse((Path(td) / "escape.txt").exists())
+            copy_txt = (job_dir / "copy_text.txt").read_text(encoding="utf-8")
+            self.assertIn("家宽节点发布测试", copy_txt)
+            self.assertIn("#AI日常", copy_txt)
+            self.assertEqual(len(reported), 1)
+            self.assertEqual(reported[0]["status"], "awaiting_confirm")
+
+
 if __name__ == "__main__":
     unittest.main()

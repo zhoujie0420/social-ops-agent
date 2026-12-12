@@ -29,3 +29,24 @@
 - `POST /api/publish/cancel` — cancel a non-published job
 - `POST /api/publish/edge/claim` — atomically claim the oldest queued `edge_worker` job
 - `POST /api/publish/edge/report` — report `awaiting_confirm`, `published`, or `failed` back to the server
+
+## 4. Running the Standalone Residential-IP Edge Worker (`scripts/edge_worker.py`)
+
+Copy `scripts/edge_worker.py` to any home Mac, Mini PC, or AdsPower host (Python 3.9+, zero third-party packages required):
+
+```bash
+export SOA_SERVER_URL="https://ops.yourdomain.com"
+export SOA_EDGE_WORKER_TOKEN="your-shared-secret"
+
+# Poll continuously, download staged PNG/MP4 + copy_text.txt, and open creator upload page locally
+python3 scripts/edge_worker.py \
+  --platforms xiaohongshu,douyin \
+  --work-dir ~/edge_jobs \
+  --open-browser
+
+# One-shot interactive mode (great for manual batch review or cron)
+python3 scripts/edge_worker.py --once --open-browser --interactive
+```
+
+Each claimed job is staged cleanly into `<work-dir>/<job_id>/` containing `handoff_manifest.json`, downloaded media files, and a ready-to-paste `copy_text.txt`. After posting in your real residential-IP browser profile, confirm either in the terminal (`--interactive`) or via **✅ 确认已发** in the Workbench Publish Queue.
+

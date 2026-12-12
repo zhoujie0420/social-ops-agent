@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.17.0] - 2026-12-12
+- **Standalone Residential-IP Edge Publisher Worker (`scripts/edge_worker.py`)**: Added a zero-dependency Python stdlib CLI that runs on any home-broadband Mac, Mini PC, or AdsPower host to poll `POST /api/publish/edge/claim` (with Bearer `SOA_EDGE_WORKER_TOKEN`), download `handoff_manifest.json` and staged PNG/MP4 assets with strict filename sanitization, generate ready-to-paste `copy_text.txt`, optionally open the staged folder + creator upload URL locally (`--open-browser`), and report `awaiting_confirm` / `published` / `failed` back to the cloud server (`--interactive` or unattended mode).
+- **Edge Claim Enrichment & Docs**: Included `creator_url` in `/api/publish/edge/claim` responses and documented Edge Worker deployment in [docs/SERVER_PUBLISHING.md](docs/SERVER_PUBLISHING.md).
+
 ## [1.16.0] - 2026-12-12
 - **Calendar Week & Agenda Workflows**: Added `月视图` / `周视图` / `议程视图` view switcher in the Content Calendar while preserving the existing month grid and per-item inline editing. Highlighted overdue scheduled items (`status=scheduled` with date before today) across all three views and grouped the Agenda view into Overdue, Upcoming 7 Days, and Draft/Unassigned queues.
 - **Confirmed Batch Date Shifts (`state_db.batch_shift_calendar_dates`, `POST /api/calendar/batch-shift`)**: Added multi-select checkboxes + one-click `🔴 选中逾期排期` + mandatory `dry_run` Before → After preview summary before applying atomic date shifts (automatically skipping already-published items).
