@@ -776,8 +776,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         elif path == "/api/workspaces/summary":
             if FORCE_DEMO_MODE:
                 ws = _demo_workspaces_payload()
-                self._send_json(200, {"active": ws.get("active"), "workspaces": [
-                    {**w, "content_count": 0, "scheduled_count": 0, "published_count": 0}
+                items = _demo_calendar_payload().get("items", [])
+                demo_counts = {
+                    "content_count": len(items),
+                    "scheduled_count": sum(1 for item in items if str(item.get("status", "")).lower() == "scheduled"),
+                    "published_count": sum(1 for item in items if str(item.get("status", "")).lower() == "published"),
+                }
+                self._send_json(200, {"active": ws.get("active"), "demo_sample": True, "workspaces": [
+                    {**w, **(demo_counts if w.get("slug") == ws.get("active") else {"content_count": 0, "scheduled_count": 0, "published_count": 0})}
                     for w in ws.get("workspaces", [])
                 ]})
             else:

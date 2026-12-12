@@ -131,6 +131,11 @@ document.getElementById("sidebar-nav").addEventListener("click", (e) => {
 });
 
 function hasStudioChanges() { return Object.values(state.studioDirty).some(Boolean); }
+function discardStudioChanges() {
+  for (const platform of Object.keys(state.studioDirty)) state.studioDirty[platform] = false;
+  const el = document.getElementById("studio-dirty-state");
+  if (el) { el.textContent = "已保存"; el.classList.remove("badge-warn"); el.classList.add("badge-info"); }
+}
 function markStudioSaved(platform) {
   state.studioDirty[platform] = false;
   const el = document.getElementById("studio-dirty-state");
@@ -141,11 +146,16 @@ function markStudioDirty(platform) {
   const el = document.getElementById("studio-dirty-state");
   if (el) { el.textContent = "有未保存修改"; el.classList.remove("badge-info"); el.classList.add("badge-warn"); }
 }
-document.querySelectorAll(".studio-pane input, .studio-pane textarea, .studio-pane select").forEach((field) => {
-  const pane = field.closest(".studio-pane");
-  const platform = pane?.id === "studio-x" ? "x" : pane?.id === "studio-xiaohongshu" ? "xiaohongshu" : "douyin";
-  field.addEventListener("input", () => markStudioDirty(platform));
-  field.addEventListener("change", () => markStudioDirty(platform));
+function markStudioFieldDirty(target) {
+  const pane = target.closest?.(".studio-pane");
+  if (!pane || ["x-history-select", "xhs-history-select", "douyin-ep-select"].includes(target.id)) return;
+  const platform = pane.id === "studio-x" ? "x" : pane.id === "studio-xiaohongshu" ? "xiaohongshu" : "douyin";
+  markStudioDirty(platform);
+}
+document.addEventListener("input", (event) => markStudioFieldDirty(event.target));
+document.addEventListener("change", (event) => markStudioFieldDirty(event.target));
+document.addEventListener("click", (event) => {
+  if (event.target.closest("#btn-dy-add-beat, .dy-beat-up, .dy-beat-down, .dy-beat-del")) markStudioDirty("douyin");
 });
 window.addEventListener("beforeunload", (event) => {
   if (hasStudioChanges()) { event.preventDefault(); event.returnValue = ""; }
@@ -376,11 +386,13 @@ function renderDrafts() {
   // 1. X Studio
   const xd = d.x.draft || {};
   document.getElementById("x-draft-status").textContent = xd.status || "draft";
-  document.getElementById("x-edit-main").value = xd.main_post || "";
-  document.getElementById("x-edit-headline").value = xd.card_headline || "";
-  document.getElementById("x-edit-style").value = xd.card_style || "terminal_dark";
-  document.getElementById("x-edit-note").value = xd.desk_note || xd.cn_note || "";
-  document.getElementById("x-edit-metrics").value = JSON.stringify(xd.card_metrics || [], null, 2);
+  if (!state.studioDirty.x) {
+    document.getElementById("x-edit-main").value = xd.main_post || "";
+    document.getElementById("x-edit-headline").value = xd.card_headline || "";
+    document.getElementById("x-edit-style").value = xd.card_style || "terminal_dark";
+    document.getElementById("x-edit-note").value = xd.desk_note || xd.cn_note || "";
+    document.getElementById("x-edit-metrics").value = JSON.stringify(xd.card_metrics || [], null, 2);
+  }
   renderSkinSwatches();
   renderDraftHistorySelect("x-history-select", d.x.history || []);
 
@@ -399,11 +411,13 @@ function renderDrafts() {
   // 2. Xiaohongshu Studio
   const xhsD = d.xiaohongshu.draft || {};
   document.getElementById("xhs-draft-status").textContent = xhsD.status || "draft";
-  document.getElementById("xhs-edit-format").value = xhsD.format_id || "life_comic";
-  document.getElementById("xhs-edit-title").value = xhsD.title || "";
-  document.getElementById("xhs-edit-body").value = xhsD.body || "";
-  document.getElementById("xhs-edit-tags").value = (xhsD.hashtags || []).join(" ");
-  document.getElementById("xhs-edit-slides").value = (xhsD.slides || []).join("\n");
+  if (!state.studioDirty.xiaohongshu) {
+    document.getElementById("xhs-edit-format").value = xhsD.format_id || "life_comic";
+    document.getElementById("xhs-edit-title").value = xhsD.title || "";
+    document.getElementById("xhs-edit-body").value = xhsD.body || "";
+    document.getElementById("xhs-edit-tags").value = (xhsD.hashtags || []).join(" ");
+    document.getElementById("xhs-edit-slides").value = (xhsD.slides || []).join("\n");
+  }
   updateXhsTitleCounter();
   renderDraftHistorySelect("xhs-history-select", d.xiaohongshu.history || []);
 
@@ -444,10 +458,10 @@ function renderDrafts() {
       state.selectedEp = (eps.find((e) => e.video_url) || eps[0]).id;
     }
     sel.value = state.selectedEp;
-    renderDouyinEpisode(state.selectedEp);
+    if (!state.studioDirty.douyin) renderDouyinEpisode(state.selectedEp);
   } else {
     state.selectedEp = null;
-    clearDouyinEpisodeView();
+    if (!state.studioDirty.douyin) clearDouyinEpisodeView();
   }
 }
 
@@ -651,6 +665,11 @@ document.getElementById("btn-dy-add-beat").addEventListener("click", () => {
 });
 
 document.getElementById("douyin-ep-select").addEventListener("change", (e) => {
+  if (state.studioDirty.douyin && !window.confirm("当前抖音脚本有未保存修改，切换期次会丢弃这些修改。继续吗？")) {
+    e.target.value = state.selectedEp || "";
+    return;
+  }
+  markStudioSaved("douyin");
   state.selectedEp = e.target.value;
   renderDouyinEpisode(state.selectedEp);
 });
@@ -761,7 +780,9 @@ document.getElementById("btn-x-live-preview").addEventListener("click", async ()
 
 document.getElementById("btn-x-save").addEventListener("click", async () => {
   try {
-    await api("/api/studio/x/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXDraftForm()) });
+    const draft = collectXDraftForm();
+    await api("/api/studio/x/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) });
+    state.drafts.x.draft = draft;
     await loadAll();
     markStudioSaved("x");
     showToast("✅ 已保存 X 草稿并同步 daily_drafts.md");
@@ -827,6 +848,7 @@ document.getElementById("btn-x-autofix")?.addEventListener("click", async () => 
     });
     document.getElementById("x-edit-headline").value = res.title || "";
     document.getElementById("x-edit-main").value = res.body || "";
+    markStudioDirty("x");
     const comp = res.compliance || { passed: false, errors: [] };
     const el = document.getElementById("x-compliance-banner");
     el.classList.remove("hidden", "banner-ok", "banner-err");
@@ -979,7 +1001,9 @@ document.getElementById("btn-xhs-live-preview").addEventListener("click", async 
 
 document.getElementById("btn-xhs-save").addEventListener("click", async () => {
   try {
-    await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXhsDraftForm()) });
+    const draft = collectXhsDraftForm();
+    await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) });
+    state.drafts.xiaohongshu.draft = draft;
     await loadAll();
     markStudioSaved("xiaohongshu");
     showToast("✅ 已保存小红书图文草稿（已自动留存历史快照）");
@@ -1038,6 +1062,7 @@ document.getElementById("btn-xhs-autofix")?.addEventListener("click", async () =
     });
     document.getElementById("xhs-edit-title").value = res.title || "";
     document.getElementById("xhs-edit-body").value = res.body || "";
+    markStudioDirty("xiaohongshu");
     updateXhsTitleCounter();
     const comp = res.compliance || { passed: false, errors: [], warnings: [] };
     const el = document.getElementById("xhs-compliance-banner");
@@ -1153,8 +1178,10 @@ document.addEventListener("click", async (e) => {
 
 // Douyin Studio Actions
 document.getElementById("btn-dy-new").addEventListener("click", async () => {
+  if (state.studioDirty.douyin && !window.confirm("当前抖音脚本有未保存修改，新建期次会丢弃这些修改。继续吗？")) return;
   try {
     const res = await api("/api/studio/douyin/new-episode", { method: "POST" });
+    markStudioSaved("douyin");
     state.selectedEp = res.episode_id;
     await loadAll();
     showToast(`✅ 已新建期次 ${res.episode_id}`);
@@ -1293,6 +1320,7 @@ document.getElementById("btn-dy-autofix")?.addEventListener("click", async () =>
         });
       }
     }
+    markStudioDirty("douyin");
     updateDouyinDurationEstimate();
     const banner = document.getElementById("dy-compliance-banner");
     banner.classList.remove("hidden", "banner-ok", "banner-err");
@@ -2541,7 +2569,7 @@ function renderWorkspaceSummary() {
   const box = document.getElementById("workspace-summary");
   const rows = state.workspaceSummary?.workspaces || [];
   if (!box) return;
-  box.innerHTML = rows.length ? `<table><thead><tr><th>品牌工作区</th><th>内容总数</th><th>待排期</th><th>已发布</th><th>状态</th></tr></thead><tbody>${rows.map((w) => `<tr><td><strong>${esc(w.name || w.slug)}</strong><div class="text-muted">${esc(w.slug)}</div></td><td>${Number(w.content_count || 0)}</td><td>${Number(w.scheduled_count || 0)}</td><td>${Number(w.published_count || 0)}</td><td>${w.slug === state.workspaceSummary?.active ? '<span class="badge badge-ok">当前</span>' : '<span class="text-muted">独立工作区</span>'}</td></tr>`).join("")}</tbody></table>` : '<div class="empty-state">暂无工作区数据</div>';
+  box.innerHTML = rows.length ? `${state.workspaceSummary?.demo_sample ? '<div class="text-muted" style="margin-bottom:8px;">演示样例计数仅对应当前演示品牌，其余工作区为示例空数据。</div>' : ''}<table><thead><tr><th>品牌工作区</th><th>内容总数</th><th>待排期</th><th>已发布</th><th>状态</th></tr></thead><tbody>${rows.map((w) => `<tr><td><strong>${esc(w.name || w.slug)}</strong><div class="text-muted">${esc(w.slug)}</div></td><td>${Number(w.content_count || 0)}</td><td>${Number(w.scheduled_count || 0)}</td><td>${Number(w.published_count || 0)}</td><td>${w.slug === state.workspaceSummary?.active ? '<span class="badge badge-ok">当前</span>' : '<span class="text-muted">独立工作区</span>'}</td></tr>`).join("")}</tbody></table>` : '<div class="empty-state">暂无工作区数据</div>';
 }
 
 document.getElementById("btn-ws-delete").addEventListener("click", async () => {
@@ -2550,12 +2578,14 @@ document.getElementById("btn-ws-delete").addEventListener("click", async () => {
   if (!window.confirm(`确定要永久删除工作区「${active}」及其本地草稿和数据库吗？\n建议先点击「导出脱敏备份 ZIP」。`)) {
     return;
   }
+  if (hasStudioChanges() && !window.confirm("工坊有未保存修改，删除工作区会丢弃这些修改。仍要继续吗？")) return;
   try {
     await api("/api/workspaces/delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug: active }),
     });
+    discardStudioChanges();
     state.selectedEp = null;
     state.currentTask = null;
     await loadAll();
@@ -2592,9 +2622,11 @@ document.addEventListener("click", (e) => {
   const id = chip.dataset.skinId;
   if (plat === "x") {
     document.getElementById("x-edit-style").value = id;
+    markStudioDirty("x");
     refreshXLivePreview(false).catch(() => {});
   } else if (plat === "xiaohongshu") {
     document.getElementById("xhs-edit-format").value = id;
+    markStudioDirty("xiaohongshu");
     refreshXhsLivePreview(false).catch(() => {});
   }
   renderSkinSwatches();
@@ -2618,6 +2650,7 @@ document.getElementById("ws-select").addEventListener("change", async (e) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug }),
     });
+    discardStudioChanges();
     state.selectedEp = null;
     state.currentTask = null;
     await loadAll();
@@ -2642,6 +2675,7 @@ document.getElementById("btn-ws-import-run")?.addEventListener("click", async ()
   const fileInput = document.getElementById("ws-import-file");
   const file = fileInput?.files?.[0];
   if (!file) return showToast("请先选择一个脱敏工作区备份 .zip 文件");
+  if (hasStudioChanges() && !window.confirm("工坊有未保存修改，恢复备份并切换工作区会丢弃这些修改。继续吗？")) return;
   const slug = document.getElementById("ws-import-slug")?.value.trim() || "";
   const overwrite = Boolean(document.getElementById("ws-import-overwrite")?.checked);
   const btn = document.getElementById("btn-ws-import-run");
@@ -2659,6 +2693,7 @@ document.getElementById("btn-ws-import-run")?.addEventListener("click", async ()
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ zip_base64: dataUrl, slug, overwrite }),
     });
+    discardStudioChanges();
     fileInput.value = "";
     if (document.getElementById("ws-import-slug")) document.getElementById("ws-import-slug").value = "";
     if (document.getElementById("ws-import-overwrite")) document.getElementById("ws-import-overwrite").checked = false;
@@ -2679,12 +2714,14 @@ document.getElementById("btn-ws-create").addEventListener("click", async () => {
   const slug = document.getElementById("ws-new-slug").value.trim();
   const name = document.getElementById("ws-new-name").value.trim();
   if (!slug) return showToast("请输入工作区英文标识 (slug)");
+  if (hasStudioChanges() && !window.confirm("工坊有未保存修改，创建并切换工作区会丢弃这些修改。继续吗？")) return;
   try {
     await api("/api/workspaces", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug, name: name || slug }),
     });
+    discardStudioChanges();
     document.getElementById("ws-new-slug").value = "";
     document.getElementById("ws-new-name").value = "";
     document.getElementById("ws-create-box").classList.add("hidden");

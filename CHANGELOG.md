@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.10.0] - 2026-12-12
+- **Studio Unsaved-Edit Reliability**: Switched dirty tracking to delegated input/change handlers so dynamically added Douyin beats are tracked, preserved edits in other platform studios across refreshes, and added unsaved guards for Douyin episode changes and workspace replacement actions.
+- **Demo Workspace Count Clarity**: The active demo workspace summary now reflects its sample calendar counts and labels the rows as demo data instead of showing zero counts across the board.
+
 ## [1.9.0] - 2026-12-12
 - **Studio Keyboard Save & Unsaved-Changes Guard**: Added Cmd/Ctrl+S for the active X, Xiaohongshu, or Douyin studio; dirty-state badges and prompts when switching studios, leaving the studio, changing workspaces, or closing the page.
 - **Multi-Brand Workspace Summary**: Added `/api/workspaces/summary` and an overview table with per-workspace content, scheduled, and published item counts.
