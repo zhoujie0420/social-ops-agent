@@ -875,6 +875,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             "/api/studio/preview-html",
             "/api/studio/x/diff",
             "/api/studio/xiaohongshu/diff",
+            "/api/notify/test-channel",
             "/api/demo/profile",
         ):
             self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
@@ -1008,6 +1009,66 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 is_reply=bool(body.get("is_reply")),
             )
             self._send_json(200, res)
+        elif path == "/api/notify/test-channel":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            ch = str(body.get("channel") or "").strip().lower()
+            if ch not in notifier.ALLOWED_CHANNELS:
+                self._send_json(400, {"error": f"Unsupported channel: {ch}"})
+                return
+            dry_run = bool(body.get("dry_run"))
+            if FORCE_DEMO_MODE:
+                demo_ch = _demo_notify_status_payload()["channels"].get(ch, {})
+                if not demo_ch.get("configured"):
+                    self._send_json(
+                        200,
+                        {
+                            "ok": False,
+                            "channel": ch,
+                            "dry_run": True,
+                            "results": [{"channel": ch, "ok": False, "latency_ms": 0, "error": "Demo 场景下该渠道未配置"}],
+                        },
+                    )
+                else:
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "channel": ch,
+                            "dry_run": True,
+                            "results": [{"channel": f"{ch}#1", "ok": True, "http_status": 200, "latency_ms": 42, "status": "demo_ok"}],
+                        },
+                    )
+                return
+            try:
+                res = notifier.send_notification(
+                    title=f"[social-ops-agent] {ch.upper()} 通道连通性检测",
+                    body="这是一条单渠道健康探针消息，用于验证 Webhook 延迟与鉴权状态。",
+                    dry_run=dry_run,
+                    channel=ch,
+                )
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            safe_results = []
+            for item in res.get("results", []):
+                clean_item = {k: v for k, v in item.items() if k != "payload"}
+                if "payload" in item:
+                    clean_item["payload_preview"] = item["payload"]
+                safe_results.append(clean_item)
+            self._send_json(
+                200,
+                {
+                    "ok": bool(safe_results) and all(r.get("ok") or r.get("status") == "dry_run" for r in safe_results),
+                    "channel": ch,
+                    "dry_run": res["dry_run"],
+                    "skipped_disabled": bool(res.get("skipped_disabled")),
+                    "configured_channels": res["configured_channels"],
+                    "results": safe_results,
+                },
+            )
         elif path == "/api/notify/send":
             body = self._read_json_body()
             if body is None:
@@ -1016,7 +1077,12 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             title = str(body.get("title") or "[social-ops-agent] Workbench Notice").strip()
             text = str(body.get("body") or "").strip()
             dry_run = bool(body.get("dry_run"))
-            res = notifier.send_notification(title, text, dry_run=dry_run)
+            channel = str(body.get("channel") or "").strip().lower() or None
+            try:
+                res = notifier.send_notification(title, text, dry_run=dry_run, channel=channel)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
             safe_results = []
             for item in res.get("results", []):
                 clean_item = {k: v for k, v in item.items() if k != "payload"}
@@ -1122,9 +1188,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                             rendered["xiaohongshu_error"] = str(exc)
                     if dispatched.get("douyin_episode") and body.get("render_douyin", True):
                         ep_id = str(dispatched["douyin_episode"])
+                        ep_loaded = _safe_json_load(RUNTIME_ROOT / "douyin" / "drafts" / ep_id / "episode.json") or {}
+                        ep_voice = str(ep_loaded.get("voice") or "zh-CN-XiaoxiaoNeural")
+                        ep_rate = str(ep_loaded.get("rate") or "+28%")
+                        if ep_rate not in ALLOWED_DOUYIN_RATES:
+                            ep_rate = "+28%"
                         job_id = f"job_{uuid.uuid4().hex[:8]}"
                         JOBS[job_id] = {"job_id": job_id, "episode_id": ep_id, "status": "running", "step": "准备任务中...", "log_tail": ""}
-                        t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, "zh-CN-XiaoxiaoNeural"), daemon=True)
+                        t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, ep_voice, ep_rate), daemon=True)
                         t.start()
                         rendered["douyin_job_id"] = job_id
                         rendered["douyin_episode"] = ep_id
@@ -1194,6 +1265,30 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(200, {"ok": True, "item": item})
             except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif path == "/api/calendar/update":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                updated = state_db.update_content_item(
+                    int(body.get("id")),
+                    title=body.get("title") if "title" in body else None,
+                    scheduled_date=body.get("scheduled_date") if "scheduled_date" in body else None,
+                    format_id=body.get("format_id") if "format_id" in body else None,
+                    status=body.get("status") if "status" in body else None,
+                    notes=body.get("notes") if "notes" in body else None,
+                    views=body.get("views") if "views" in body and body.get("views") != "" else None,
+                    likes=body.get("likes") if "likes" in body and body.get("likes") != "" else None,
+                    comments=body.get("comments") if "comments" in body and body.get("comments") != "" else None,
+                    saves=body.get("saves") if "saves" in body and body.get("saves") != "" else None,
+                )
+                if not updated:
+                    self._send_json(404, {"error": "Item not found"})
+                    return
+                self._send_json(200, {"ok": True, "item": updated})
+            except (TypeError, ValueError) as exc:
                 self._send_json(400, {"error": str(exc)})
         elif path == "/api/calendar/status":
             body = self._read_json_body()
@@ -1510,6 +1605,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 telegram_bot_token=body.get("telegram_bot_token"),
                 telegram_chat_id=body.get("telegram_chat_id"),
                 dingtalk_webhook=body.get("dingtalk_webhook"),
+                clear_channels=body.get("clear_channels") if isinstance(body.get("clear_channels"), list) else None,
             )
             self._send_json(200, {"ok": True, "status": _get_notify_status_payload()})
         elif path == "/api/llm/config":
@@ -1522,6 +1618,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 base_url=str(body.get("base_url") or ""),
                 model=str(body.get("model") or ""),
                 api_key=body.get("api_key"),
+                clear_key=bool(body.get("clear_key")),
             )
             self._send_json(200, {"ok": True, "status": status})
         elif path.startswith("/api/policies/"):

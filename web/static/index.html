@@ -63,7 +63,7 @@
       <div class="sidebar-footer">
         <div class="health-pill" id="sidebar-health">
           <span class="pulse-dot"></span>
-          <span id="sidebar-version-text">Offline Brain v1.7 就绪</span>
+          <span id="sidebar-version-text">Offline Brain v1.8 就绪</span>
         </div>
         <div class="mode-note">
           执行原则：本地真实浏览器 + 官方 CLI 优先，零风险离线归因。
@@ -666,7 +666,57 @@
             <div class="card-head">
               <div>
                 <h2 class="card-title">本月发布与排期明细台账</h2>
-                <p class="card-sub">支持直接标记已发布或删除过期排期，并与上方 Markdown / CSV 报表同步</p>
+                <p class="card-sub">点击日历格可快速排期，点击条目「✏️ 编辑」可在线改期、修改状态或补录数据，并与上方 Markdown / CSV 报表同步</p>
+              </div>
+            </div>
+            <div id="cal-edit-form" class="banner banner-info hidden" style="margin-bottom:14px;">
+              <input id="cal-edit-id" type="hidden" />
+              <div class="form-grid-4">
+                <div class="form-field">
+                  <label>排期 / 发布日期</label>
+                  <input id="cal-edit-date" class="text-input" type="date" />
+                </div>
+                <div class="form-field">
+                  <label>状态</label>
+                  <select id="cal-edit-status" class="select-input">
+                    <option value="scheduled">scheduled（计划排期）</option>
+                    <option value="draft">draft（草稿）</option>
+                    <option value="published">published（已发布）</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>版式 / 策略</label>
+                  <input id="cal-edit-format" class="text-input" type="text" />
+                </div>
+                <div class="form-field">
+                  <label>选题标题</label>
+                  <input id="cal-edit-title" class="text-input" type="text" />
+                </div>
+              </div>
+              <div class="form-grid-4" style="margin-top:8px;">
+                <div class="form-field">
+                  <label>浏览 / 播放</label>
+                  <input id="cal-edit-views" class="text-input" type="number" min="0" />
+                </div>
+                <div class="form-field">
+                  <label>点赞</label>
+                  <input id="cal-edit-likes" class="text-input" type="number" min="0" />
+                </div>
+                <div class="form-field">
+                  <label>评论</label>
+                  <input id="cal-edit-comments" class="text-input" type="number" min="0" />
+                </div>
+                <div class="form-field">
+                  <label>收藏</label>
+                  <input id="cal-edit-saves" class="text-input" type="number" min="0" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <span id="cal-edit-meta" class="text-muted">在线编辑排期与数据</span>
+                <div class="btn-row">
+                  <button id="btn-cal-edit-cancel" class="btn btn-ghost" type="button">取消</button>
+                  <button id="btn-cal-edit-save" class="btn btn-primary" type="button">💾 保存修改</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap">
@@ -799,7 +849,10 @@
                 </div>
                 <div class="form-actions">
                   <span id="llm-masked-note" class="text-muted"></span>
-                  <button id="btn-llm-save" class="btn btn-primary">💾 保存模型配置</button>
+                  <div class="btn-row">
+                    <button id="btn-llm-clear" class="btn btn-ghost hidden" type="button">🧹 清除 Key</button>
+                    <button id="btn-llm-save" class="btn btn-primary">💾 保存模型配置</button>
+                  </div>
                 </div>
               </div>
             </div>

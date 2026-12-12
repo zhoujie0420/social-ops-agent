@@ -116,19 +116,36 @@ class TestStateDbCalendarAndExport(unittest.TestCase):
             self.assertEqual(attr_before["formats"], [])
             self.assertEqual(attr_before["active_cooldowns"]["xiaohongshu"]["last_2_formats"], [])
 
-            updated = state_db.update_content_status(sched["id"], "published", db_path=db_path)
-            self.assertTrue(updated)
+            # Reschedule & edit calendar item inline, plus manual metrics update
+            edited = state_db.update_content_item(
+                sched["id"],
+                title="改期后的周末AI账单复盘",
+                scheduled_date="2026-12-22",
+                format_id="life_comic",
+                status="published",
+                views=680,
+                likes=24,
+                comments=5,
+                saves=19,
+                db_path=db_path,
+            )
+            self.assertIsNotNone(edited)
+            self.assertEqual(edited["date_key"], "2026-12-22")
+            self.assertEqual(edited["title"], "改期后的周末AI账单复盘")
+            self.assertEqual(edited["views"], 680)
+            self.assertEqual(edited["saves"], 19)
+
             after_pub = state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path)
             self.assertEqual(after_pub[0]["status"], "published")
 
             attr = state_db.get_attribution(db_path=db_path)
             self.assertGreaterEqual(len(attr["formats"]), 2)
-            self.assertIn("honest_review", attr["active_cooldowns"]["xiaohongshu"]["last_2_formats"])
+            self.assertIn("life_comic", attr["active_cooldowns"]["xiaohongshu"]["last_2_formats"])
 
             fname_md, ctype_md, md_body = state_db.export_report(fmt="md", db_path=db_path)
             self.assertEqual(fname_md, "social-ops-report.md")
             self.assertIn("text/markdown", ctype_md)
-            self.assertIn("周末用AI整理一周账单的真实体验", md_body)
+            self.assertIn("改期后的周末AI账单复盘", md_body)
 
             fname_csv, ctype_csv, csv_body = state_db.export_report(fmt="csv", db_path=db_path)
             self.assertEqual(fname_csv, "social-ops-report.csv")
@@ -139,7 +156,7 @@ class TestStateDbCalendarAndExport(unittest.TestCase):
                 fmt="md", start_date="2026-12-01", end_date="2026-12-31", db_path=db_path
             )
             self.assertIn("2026-12-01 to 2026-12-31", scoped_md)
-            self.assertIn("周末用AI整理一周账单的真实体验", scoped_md)
+            self.assertIn("改期后的周末AI账单复盘", scoped_md)
 
             _, _, empty_csv = state_db.export_report(
                 fmt="csv", start_date="2027-01-01", end_date="2027-01-31", db_path=db_path
@@ -178,14 +195,35 @@ class TestNotifierConfig(unittest.TestCase):
                     "https://example.invalid/hook/unit1234",
                 )
 
-                res = notifier.send_notification("Unit Test Title", "Unit Test Body", dry_run=True)
+                res = notifier.send_notification("Unit Test Title", "Unit Test Body", dry_run=True, channel="feishu")
                 self.assertTrue(res["dry_run"])
+                self.assertEqual(res["channel_filter"], "feishu")
                 self.assertIn("feishu#1", res["configured_channels"])
+
+                # Targeting unconfigured channel returns empty results
+                res_empty = notifier.send_notification("Other", "Body", dry_run=True, channel="dingtalk")
+                self.assertEqual(res_empty["results"], [])
 
                 # When enabled=False and dry_run=False, live sends must be suppressed
                 suppressed = notifier.send_notification("Disabled Test", "Should skip", dry_run=False)
                 self.assertTrue(suppressed.get("skipped_disabled"))
                 self.assertFalse(suppressed["results"][0]["ok"])
+
+                # Clearing a channel removes its stored webhook cleanly
+                notifier.save_notification_config(clear_channels=["feishu"])
+                parsed_after_clear = notifier._parse_notification_yaml(tmp_cfg)
+                self.assertEqual(parsed_after_clear["channels"]["feishu"]["webhook_url"], "")
+
+                # Also verify router LLM API key clear_key works
+                orig_llm_cfg = router.LOCAL_CONFIG_PATH
+                router.LOCAL_CONFIG_PATH = tmp_cfg
+                try:
+                    st1 = router.save_llm_config(provider_preset="deepseek", api_key="test-unit-token-9999")
+                    self.assertTrue(st1["configured"])
+                    st2 = router.save_llm_config(provider_preset="deepseek", clear_key=True)
+                    self.assertFalse(st2["configured"])
+                finally:
+                    router.LOCAL_CONFIG_PATH = orig_llm_cfg
 
                 logs = state_db.list_notification_logs(db_path=tmp_db)
                 self.assertEqual(len(logs), 2)
@@ -466,9 +504,22 @@ class TestDemoServerHTTP(unittest.TestCase):
                     self.assertEqual(len(body_p["slides_html"]), 2)
                     self.assertIn("对比测试", body_p["slides_html"][0])
 
+        req_probe = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/notify/test-channel",
+            data=json.dumps({"channel": "feishu"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.opener.open(req_probe, timeout=5) as resp_probe:
+            self.assertEqual(resp_probe.status, 200)
+            probe_body = json.loads(resp_probe.read().decode("utf-8"))
+            self.assertTrue(probe_body["ok"])
+            self.assertEqual(probe_body["results"][0]["latency_ms"], 42)
+
         for bad_url in (
             "/api/accounts/config",
             "/api/calendar/schedule",
+            "/api/calendar/update",
             "/api/router/autofix-task",
             "/api/router/apply-presets",
             "/api/router/schedule-task",

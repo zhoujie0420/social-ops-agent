@@ -2,6 +2,12 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.8.0] - 2026-12-12
+- **Calendar Click-to-Schedule & Inline Quick-Edit / Reschedule**: Added `state_db.update_content_item()` and `POST /api/calendar/update` allowing operators to click any calendar cell to schedule on that date, or click any chip / `✏️` action to reschedule dates, edit titles/formats/statuses, and manually log `views`/`likes`/`comments`/`saves` metrics.
+- **Per-Channel Webhook Health Probe & Latency Timing**: Added `channel` targeting and `latency_ms` timing to `notifier.send_notification()` + `POST /api/notify/test-channel` (including read-only Demo simulation), plus `⚡ 单测连通` buttons on each channel card in Settings.
+- **Secret Clearing Lifecycle Fixes**: Added `clear_channels` to `notifier.save_notification_config()` (`🧹 清除` per channel card) and `clear_key` to `router.save_llm_config()` (`🧹 清除 Key` in BYOK LLM settings) so expired webhooks or API keys can be cleanly removed from the UI without editing YAML manually.
+- **Douyin Dispatch Voice/Rate Fix**: Updated `POST /api/router/dispatch-all` (`auto_render: true`) to use the generated Douyin episode's actual `voice` and `rate` instead of hardcoding `zh-CN-XiaoxiaoNeural`.
+
 ## [1.7.0] - 2026-12-12
 - **Visual Side-by-Side Draft Diff Preview**: Added `router.diff_draft_version()`, `POST /api/studio/{x,xiaohongshu}/diff` (also enabled read-only in `--demo` mode), and inline side-by-side comparison panels (`🔍 对比差异`) inside X and Xiaohongshu Studios so operators inspect exact field changes before confirming rollback.
 - **Safe Workspace Backup ZIP Restore / Import**: Added `workspaces.import_workspace_zip()` and `POST /api/workspaces/import` with strict file-path whitelisting, symlink/path-traversal blocking, SQLite header verification, and secret exclusion (`accounts.local.yaml` never imported); also included `x/history/` & `xiaohongshu/history/` draft snapshots in backup ZIPs and added an `⬆ 恢复备份` drawer in the sidebar.

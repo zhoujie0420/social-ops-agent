@@ -126,10 +126,14 @@ def save_llm_config(
     base_url: str = "",
     model: str = "",
     api_key: str | None = None,
+    clear_key: bool = False,
 ) -> dict[str, Any]:
     """Persist BYOK LLM config into gitignored config/accounts.local.yaml."""
     existing = _parse_llm_yaml(LOCAL_CONFIG_PATH)
-    final_key = existing["api_key"] if (api_key is None or not api_key.strip()) else api_key.strip()
+    if clear_key:
+        final_key = ""
+    else:
+        final_key = existing["api_key"] if (api_key is None or not api_key.strip()) else api_key.strip()
     preset = provider_preset if provider_preset in PROVIDER_PRESETS else "custom"
     final_base = (base_url or PROVIDER_PRESETS[preset]["base_url"]).strip()
     final_model = (model or PROVIDER_PRESETS[preset]["model"]).strip()

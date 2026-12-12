@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+ALLOWED_CHANNELS = ("feishu", "wework", "telegram", "dingtalk")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCAL_CONFIG_PATH = REPO_ROOT / "config" / "accounts.local.yaml"
@@ -82,10 +85,12 @@ def save_notification_config(
     telegram_bot_token: str | None = None,
     telegram_chat_id: str | None = None,
     dingtalk_webhook: str | None = None,
+    clear_channels: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Persist notification config into gitignored config/accounts.local.yaml.
 
     Blank secret fields preserve existing saved values so partial updates never wipe tokens.
+    Pass channel names in `clear_channels` to explicitly remove saved credentials for those channels.
     """
     example_path = REPO_ROOT / "config" / "accounts.example.yaml"
     if not LOCAL_CONFIG_PATH.exists():
@@ -95,18 +100,19 @@ def save_notification_config(
 
     existing = _parse_notification_yaml(LOCAL_CONFIG_PATH)
     ch = existing["channels"]
+    clears = {str(c).strip().lower() for c in (clear_channels or []) if str(c).strip()}
 
     final_enabled = existing["enabled"] if enabled is None else bool(enabled)
-    final_feishu = ch["feishu"].get("webhook_url", "") if (feishu_webhook is None or not feishu_webhook.strip()) else feishu_webhook.strip()
-    final_wework = ch["wework"].get("webhook_url", "") if (wework_webhook is None or not wework_webhook.strip()) else wework_webhook.strip()
+    final_feishu = "" if "feishu" in clears else (ch["feishu"].get("webhook_url", "") if (feishu_webhook is None or not feishu_webhook.strip()) else feishu_webhook.strip())
+    final_wework = "" if "wework" in clears else (ch["wework"].get("webhook_url", "") if (wework_webhook is None or not wework_webhook.strip()) else wework_webhook.strip())
     final_wework_type = (
         ch["wework"].get("msg_type", "markdown")
         if (wework_msg_type is None or wework_msg_type not in ("markdown", "text"))
         else wework_msg_type
     )
-    final_tg_tok = ch["telegram"].get("bot_token", "") if (telegram_bot_token is None or not telegram_bot_token.strip()) else telegram_bot_token.strip()
-    final_tg_chat = ch["telegram"].get("chat_id", "") if (telegram_chat_id is None or not telegram_chat_id.strip()) else telegram_chat_id.strip()
-    final_ding = ch["dingtalk"].get("webhook_url", "") if (dingtalk_webhook is None or not dingtalk_webhook.strip()) else dingtalk_webhook.strip()
+    final_tg_tok = "" if "telegram" in clears else (ch["telegram"].get("bot_token", "") if (telegram_bot_token is None or not telegram_bot_token.strip()) else telegram_bot_token.strip())
+    final_tg_chat = "" if "telegram" in clears else (ch["telegram"].get("chat_id", "") if (telegram_chat_id is None or not telegram_chat_id.strip()) else telegram_chat_id.strip())
+    final_ding = "" if "dingtalk" in clears else (ch["dingtalk"].get("webhook_url", "") if (dingtalk_webhook is None or not dingtalk_webhook.strip()) else dingtalk_webhook.strip())
 
     block = (
         "notification:\n"
@@ -180,7 +186,7 @@ def _split_multi(raw: str) -> list[str]:
     return [item.strip() for item in (raw or "").split(";") if item.strip()]
 
 
-def _post_json(url: str, payload: dict[str, Any], timeout: int = 10) -> tuple[bool, int, str]:
+def _post_json(url: str, payload: dict[str, Any], timeout: int = 10) -> tuple[bool, int, str, int]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -188,24 +194,36 @@ def _post_json(url: str, payload: dict[str, Any], timeout: int = 10) -> tuple[bo
         headers={"Content-Type": "application/json; charset=utf-8"},
         method="POST",
     )
+    t0 = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             text = resp.read().decode("utf-8", errors="replace")[:300]
-            return 200 <= resp.status < 300, resp.status, text
+            ms = int((time.monotonic() - t0) * 1000)
+            return 200 <= resp.status < 300, resp.status, text, ms
     except urllib.error.HTTPError as exc:
-        return False, exc.code, exc.read().decode("utf-8", errors="replace")[:300]
+        ms = int((time.monotonic() - t0) * 1000)
+        return False, exc.code, exc.read().decode("utf-8", errors="replace")[:300], ms
     except Exception as exc:
-        return False, 0, str(exc)
+        ms = int((time.monotonic() - t0) * 1000)
+        return False, 0, str(exc), ms
 
 
-def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str, Any]:
-    """Build or dispatch notifications across configured channels.
+def send_notification(
+    title: str,
+    body: str,
+    dry_run: bool = False,
+    channel: str | None = None,
+) -> dict[str, Any]:
+    """Build or dispatch notifications across all or a specific configured channel.
 
     When `notification.enabled` is false in config and `dry_run` is false, live HTTP delivery
     is safely suppressed so the Settings toggle is strictly honored.
     """
     cfg = load_notification_config()
     channels = cfg["channels"]
+    target_ch = (channel or "").strip().lower() or None
+    if target_ch and target_ch not in ALLOWED_CHANNELS:
+        raise ValueError(f"Unsupported notification channel: {channel}")
     results: list[dict[str, Any]] = []
     configured: list[str] = []
 
@@ -221,7 +239,7 @@ def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str,
             from core import state_db  # noqa: WPS433
 
             state_db.log_notification_delivery(
-                channel="system",
+                channel=target_ch or "system",
                 title=title,
                 status="skipped",
                 http_status=None,
@@ -232,12 +250,13 @@ def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str,
             pass
         return {
             "dry_run": False,
+            "channel_filter": target_ch,
             "notification_enabled_in_config": False,
             "skipped_disabled": True,
             "configured_channels": [],
             "results": [
                 {
-                    "channel": "system",
+                    "channel": target_ch or "system",
                     "ok": False,
                     "skipped": True,
                     "error": "推送开关已关闭：请先在「配置与风控」中开启 Webhook 通知开关再发送。",
@@ -246,61 +265,66 @@ def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str,
         }
 
     # 1. Feishu
-    for idx, url in enumerate(_split_multi(channels["feishu"].get("webhook_url", "")), 1):
-        configured.append(f"feishu#{idx}")
-        payload = {"msg_type": "text", "content": {"text": text_msg}}
-        if dry_run:
-            results.append({"channel": f"feishu#{idx}", "status": "dry_run", "payload": payload})
-        else:
-            ok, code, resp = _post_json(url, payload)
-            results.append({"channel": f"feishu#{idx}", "ok": ok, "http_status": code, "response": resp})
+    if target_ch in (None, "feishu"):
+        for idx, url in enumerate(_split_multi(channels["feishu"].get("webhook_url", "")), 1):
+            configured.append(f"feishu#{idx}")
+            payload = {"msg_type": "text", "content": {"text": text_msg}}
+            if dry_run:
+                results.append({"channel": f"feishu#{idx}", "status": "dry_run", "latency_ms": 0, "payload": payload})
+            else:
+                ok, code, resp, ms = _post_json(url, payload)
+                results.append({"channel": f"feishu#{idx}", "ok": ok, "http_status": code, "latency_ms": ms, "response": resp})
 
     # 2. WeWork
-    wework_type = channels["wework"].get("msg_type", "markdown") or "markdown"
-    for idx, url in enumerate(_split_multi(channels["wework"].get("webhook_url", "")), 1):
-        configured.append(f"wework#{idx}")
-        if wework_type == "text":
-            payload = {"msgtype": "text", "text": {"content": text_msg}}
-        else:
-            payload = {"msgtype": "markdown", "markdown": {"content": f"### {title}\n{body}"}}
-        if dry_run:
-            results.append({"channel": f"wework#{idx}", "status": "dry_run", "payload": payload})
-        else:
-            ok, code, resp = _post_json(url, payload)
-            results.append({"channel": f"wework#{idx}", "ok": ok, "http_status": code, "response": resp})
+    if target_ch in (None, "wework"):
+        wework_type = channels["wework"].get("msg_type", "markdown") or "markdown"
+        for idx, url in enumerate(_split_multi(channels["wework"].get("webhook_url", "")), 1):
+            configured.append(f"wework#{idx}")
+            if wework_type == "text":
+                payload = {"msgtype": "text", "text": {"content": text_msg}}
+            else:
+                payload = {"msgtype": "markdown", "markdown": {"content": f"### {title}\n{body}"}}
+            if dry_run:
+                results.append({"channel": f"wework#{idx}", "status": "dry_run", "latency_ms": 0, "payload": payload})
+            else:
+                ok, code, resp, ms = _post_json(url, payload)
+                results.append({"channel": f"wework#{idx}", "ok": ok, "http_status": code, "latency_ms": ms, "response": resp})
 
     # 3. Telegram (paired bot_token + chat_id)
-    tg_tokens = _split_multi(channels["telegram"].get("bot_token", ""))
-    tg_chats = _split_multi(channels["telegram"].get("chat_id", ""))
-    if tg_tokens or tg_chats:
-        if len(tg_tokens) != len(tg_chats):
-            results.append(
-                {
-                    "channel": "telegram",
-                    "ok": False,
-                    "error": f"Mismatched telegram token/chat_id counts ({len(tg_tokens)} vs {len(tg_chats)}).",
-                }
-            )
-        else:
-            for idx, (tok, chat_id) in enumerate(zip(tg_tokens, tg_chats), 1):
-                configured.append(f"telegram#{idx}")
-                url = f"https://api.telegram.org/bot{tok}/sendMessage"
-                payload = {"chat_id": chat_id, "text": text_msg}
-                if dry_run:
-                    results.append({"channel": f"telegram#{idx}", "status": "dry_run", "chat_id": chat_id, "payload": payload})
-                else:
-                    ok, code, resp = _post_json(url, payload)
-                    results.append({"channel": f"telegram#{idx}", "ok": ok, "http_status": code, "response": resp})
+    if target_ch in (None, "telegram"):
+        tg_tokens = _split_multi(channels["telegram"].get("bot_token", ""))
+        tg_chats = _split_multi(channels["telegram"].get("chat_id", ""))
+        if tg_tokens or tg_chats:
+            if len(tg_tokens) != len(tg_chats):
+                results.append(
+                    {
+                        "channel": "telegram",
+                        "ok": False,
+                        "latency_ms": 0,
+                        "error": f"Mismatched telegram token/chat_id counts ({len(tg_tokens)} vs {len(tg_chats)}).",
+                    }
+                )
+            else:
+                for idx, (tok, chat_id) in enumerate(zip(tg_tokens, tg_chats), 1):
+                    configured.append(f"telegram#{idx}")
+                    url = f"https://api.telegram.org/bot{tok}/sendMessage"
+                    payload = {"chat_id": chat_id, "text": text_msg}
+                    if dry_run:
+                        results.append({"channel": f"telegram#{idx}", "status": "dry_run", "latency_ms": 0, "chat_id": chat_id, "payload": payload})
+                    else:
+                        ok, code, resp, ms = _post_json(url, payload)
+                        results.append({"channel": f"telegram#{idx}", "ok": ok, "http_status": code, "latency_ms": ms, "response": resp})
 
     # 4. DingTalk
-    for idx, url in enumerate(_split_multi(channels["dingtalk"].get("webhook_url", "")), 1):
-        configured.append(f"dingtalk#{idx}")
-        payload = {"msgtype": "markdown", "markdown": {"title": title, "text": f"## {title}\n\n{body}"}}
-        if dry_run:
-            results.append({"channel": f"dingtalk#{idx}", "status": "dry_run", "payload": payload})
-        else:
-            ok, code, resp = _post_json(url, payload)
-            results.append({"channel": f"dingtalk#{idx}", "ok": ok, "http_status": code, "response": resp})
+    if target_ch in (None, "dingtalk"):
+        for idx, url in enumerate(_split_multi(channels["dingtalk"].get("webhook_url", "")), 1):
+            configured.append(f"dingtalk#{idx}")
+            payload = {"msgtype": "markdown", "markdown": {"title": title, "text": f"## {title}\n\n{body}"}}
+            if dry_run:
+                results.append({"channel": f"dingtalk#{idx}", "status": "dry_run", "latency_ms": 0, "payload": payload})
+            else:
+                ok, code, resp, ms = _post_json(url, payload)
+                results.append({"channel": f"dingtalk#{idx}", "ok": ok, "http_status": code, "latency_ms": ms, "response": resp})
 
     # Record sanitized delivery audit rows without storing secrets or URLs.
     try:
@@ -312,7 +336,8 @@ def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str,
                 detail = "dry-run preview"
             elif r.get("ok"):
                 row_status = "ok"
-                detail = f"HTTP {r.get('http_status', 200)}"
+                ms_str = f" · {r['latency_ms']}ms" if r.get("latency_ms") is not None else ""
+                detail = f"HTTP {r.get('http_status', 200)}{ms_str}"
             else:
                 row_status = "error"
                 detail = str(r.get("error") or r.get("response") or f"HTTP {r.get('http_status', 0)}")[:160]
@@ -329,6 +354,7 @@ def send_notification(title: str, body: str, dry_run: bool = False) -> dict[str,
 
     return {
         "dry_run": dry_run,
+        "channel_filter": target_ch,
         "notification_enabled_in_config": cfg["enabled"],
         "configured_channels": configured,
         "results": results,

@@ -1612,12 +1612,12 @@ function renderNotifyStatus(status) {
   setMaskedPh("not-ding-url", ch.dingtalk, "https://oapi.dingtalk.com/robot/send?access_token=...");
 
   const list = [
-    ["Feishu / Lark", ch.feishu],
-    ["企业微信 WeWork", ch.wework],
-    ["Telegram Bot", ch.telegram],
-    ["钉钉 DingTalk", ch.dingtalk],
+    ["feishu", "Feishu / Lark", ch.feishu],
+    ["wework", "企业微信 WeWork", ch.wework],
+    ["telegram", "Telegram Bot", ch.telegram],
+    ["dingtalk", "钉钉 DingTalk", ch.dingtalk],
   ];
-  document.getElementById("notify-channels").innerHTML = list.map(([label, info]) => `
+  document.getElementById("notify-channels").innerHTML = list.map(([key, label, info]) => `
     <div class="channel-card">
       <div class="safety-top">
         <span>${label}</span>
@@ -1625,6 +1625,10 @@ function renderNotifyStatus(status) {
       </div>
       <div class="safety-desc">
         ${info?.masked?.length ? `脱敏尾号：<code>${esc(info.masked.join(", "))}</code>` : "可直接在下方填写或通过环境变量注入"}
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button type="button" class="btn btn-ghost not-ch-test" data-ch="${key}" style="padding:3px 8px; font-size:11px;">⚡ 单测连通</button>
+        ${info?.configured ? `<button type="button" class="btn btn-ghost not-ch-clear" data-ch="${key}" style="padding:3px 8px; font-size:11px;" title="清除该渠道已保存密钥">🧹 清除</button>` : ""}
       </div>
     </div>
   `).join("");
@@ -1649,6 +1653,63 @@ function renderNotifyStatus(status) {
       : `<div class="empty-state">暂无推送审计记录，点击上方测试按钮或从创作台推送后将自动记录</div>`;
   }
 }
+
+document.getElementById("notify-channels")?.addEventListener("click", async (e) => {
+  const testBtn = e.target.closest(".not-ch-test");
+  if (testBtn) {
+    const ch = testBtn.dataset.ch;
+    testBtn.disabled = true;
+    testBtn.textContent = "检测中...";
+    try {
+      const res = await api("/api/notify/test-channel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: ch, dry_run: false }),
+      });
+      const pre = document.getElementById("not-output");
+      if (pre) {
+        pre.classList.remove("hidden");
+        pre.textContent = JSON.stringify(res, null, 2);
+      }
+      await refreshNotifyAudit();
+      if (res.skipped_disabled) {
+        showToast("⚠️ 推送开关已关闭：请先勾选启用多渠道推送通知并保存");
+      } else if (res.ok) {
+        const ms = res.results?.[0]?.latency_ms;
+        showToast(`✅ ${ch} 连通正常${ms !== undefined ? ` (${ms}ms)` : ""}`);
+      } else {
+        const errTxt = res.results?.[0]?.error || res.results?.[0]?.response || "未配置或请求失败";
+        showToast(`⚠️ ${ch} 检测未通过：${errTxt}`);
+      }
+    } catch (err) {
+      showToast(`检测失败：${err.message}`);
+    } finally {
+      testBtn.disabled = false;
+      testBtn.textContent = "⚡ 单测连通";
+    }
+    return;
+  }
+
+  const clearBtn = e.target.closest(".not-ch-clear");
+  if (clearBtn) {
+    const ch = clearBtn.dataset.ch;
+    if (!window.confirm(`确定清除 ${ch} 已保存的 Webhook / Token 吗？`)) return;
+    try {
+      const res = await api("/api/notify/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clear_channels: [ch] }),
+      });
+      renderNotifyStatus(res.status);
+      const setupRes = await api("/api/setup/status");
+      state.setupStatus = setupRes;
+      renderSetupStatus();
+      showToast(`🧹 已清除 ${ch} 推送密钥`);
+    } catch (err) {
+      showToast(`清除失败：${err.message}`);
+    }
+  }
+});
 
 document.getElementById("btn-not-save").addEventListener("click", async () => {
   try {
@@ -1730,6 +1791,10 @@ function renderLlmStatus() {
   document.getElementById("llm-masked-note").textContent = s.masked_key
     ? `当前已存 Key：${s.masked_key}${s.env_override ? "（环境变量优先）" : ""}`
     : "未保存 API Key";
+  const clearLlmBtn = document.getElementById("btn-llm-clear");
+  if (clearLlmBtn) {
+    clearLlmBtn.classList.toggle("hidden", !s.configured || Boolean(s.env_override));
+  }
   if (!state.creatorEngineAutoSet) {
     state.creatorEngine = s.configured && !state.overview?.demo_mode ? "api" : "brief";
     state.creatorEngineAutoSet = true;
@@ -1760,6 +1825,31 @@ document.getElementById("llm-preset").addEventListener("change", (e) => {
   if (!preset) return;
   if (preset.base_url) document.getElementById("llm-base-url").value = preset.base_url;
   if (preset.model) document.getElementById("llm-model").value = preset.model;
+});
+
+document.getElementById("btn-llm-clear")?.addEventListener("click", async () => {
+  if (!window.confirm("确定清除本地保存的 BYOK API Key 并切回零成本订阅模式吗？")) return;
+  try {
+    const res = await api("/api/llm/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider_preset: document.getElementById("llm-preset").value,
+        base_url: document.getElementById("llm-base-url").value.trim(),
+        model: document.getElementById("llm-model").value.trim(),
+        clear_key: true,
+      }),
+    });
+    state.llmStatus = res.status;
+    state.creatorEngine = "brief";
+    renderLlmStatus();
+    const setupRes = await api("/api/setup/status");
+    state.setupStatus = setupRes;
+    renderSetupStatus();
+    showToast("🧹 已清除 BYOK API Key（保留 $0 订阅制模式）");
+  } catch (err) {
+    showToast(`清除失败：${err.message}`);
+  }
 });
 
 document.getElementById("btn-llm-save").addEventListener("click", async () => {
@@ -2233,12 +2323,12 @@ function renderCalendar() {
     const isToday = dk === todayStr;
     const dayItems = byDate[dk] || [];
     const chips = dayItems.slice(0, 3).map((it) => `
-      <div class="cal-chip chip-${esc(it.platform)}" title="${esc(it.title)} (${esc(it.status)})">
+      <div class="cal-chip chip-${esc(it.platform)}" data-id="${it.id}" title="${esc(it.title)} (${esc(it.status)}) — 点击编辑">
         <span class="cal-dot dot-${esc(it.status || "draft")}"></span>${esc(it.title)}
       </div>
     `).join("") + (dayItems.length > 3 ? `<div class="text-muted" style="font-size:10px;">+${dayItems.length - 3} 更多</div>` : "");
     cells.push(`
-      <div class="cal-cell${isOutside ? " is-outside" : ""}${isToday ? " is-today" : ""}">
+      <div class="cal-cell${isOutside ? " is-outside" : ""}${isToday ? " is-today" : ""}" data-date="${dk}" title="点击添加 ${dk} 排期">
         <div class="cal-day-num"><span>${cellDate.getDate()}</span><span>${dayItems.length ? `${dayItems.length}条` : ""}</span></div>
         ${chips}
       </div>
@@ -2256,13 +2346,78 @@ function renderCalendar() {
       <td>${it.views ?? 0} / ${it.likes ?? 0} / ${it.saves ?? 0}</td>
       <td>
         <div class="btn-row">
+          <button class="btn btn-ghost cal-act-edit" data-id="${it.id}" title="在线改期或补录数据">✏️</button>
           ${it.status !== "published" ? `<button class="btn btn-ghost cal-act-pub" data-id="${it.id}">✅ 已发布</button>` : ""}
           <button class="btn btn-ghost cal-act-del" data-id="${it.id}">🗑</button>
         </div>
       </td>
     </tr>
-  `).join("") || `<tr><td colspan="7" class="text-muted">本月暂无记录，可点击右上角「新增排期」添加</td></tr>`;
+  `).join("") || `<tr><td colspan="7" class="text-muted">本月暂无记录，可点击日历格或右上角「新增排期」添加</td></tr>`;
 }
+
+function openCalendarEditForm(itemId) {
+  const it = (state.calendar?.items || []).find((x) => Number(x.id) === Number(itemId));
+  if (!it) return;
+  document.getElementById("cal-edit-id").value = String(it.id);
+  document.getElementById("cal-edit-date").value = (it.date_key || "").slice(0, 10);
+  document.getElementById("cal-edit-status").value = it.status || "scheduled";
+  document.getElementById("cal-edit-format").value = it.format_id || "";
+  document.getElementById("cal-edit-title").value = it.title || "";
+  document.getElementById("cal-edit-views").value = it.views ?? 0;
+  document.getElementById("cal-edit-likes").value = it.likes ?? 0;
+  document.getElementById("cal-edit-comments").value = it.comments ?? 0;
+  document.getElementById("cal-edit-saves").value = it.saves ?? 0;
+  document.getElementById("cal-edit-meta").textContent = `正在编辑 #${it.id} · 平台 ${it.platform}`;
+  const form = document.getElementById("cal-edit-form");
+  form.classList.remove("hidden");
+  form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+document.getElementById("cal-grid").addEventListener("click", (e) => {
+  const chip = e.target.closest(".cal-chip");
+  if (chip && chip.dataset.id) {
+    e.stopPropagation();
+    openCalendarEditForm(chip.dataset.id);
+    return;
+  }
+  const cell = e.target.closest(".cal-cell");
+  if (cell && cell.dataset.date) {
+    document.getElementById("cal-add-date").value = cell.dataset.date;
+    document.getElementById("cal-add-form").classList.remove("hidden");
+    document.getElementById("cal-add-title")?.focus();
+  }
+});
+
+document.getElementById("btn-cal-edit-cancel")?.addEventListener("click", () => {
+  document.getElementById("cal-edit-form")?.classList.add("hidden");
+});
+
+document.getElementById("btn-cal-edit-save")?.addEventListener("click", async () => {
+  const id = Number(document.getElementById("cal-edit-id").value);
+  if (!id) return;
+  try {
+    await api("/api/calendar/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id,
+        scheduled_date: document.getElementById("cal-edit-date").value,
+        status: document.getElementById("cal-edit-status").value,
+        format_id: document.getElementById("cal-edit-format").value.trim(),
+        title: document.getElementById("cal-edit-title").value.trim(),
+        views: Number(document.getElementById("cal-edit-views").value || 0),
+        likes: Number(document.getElementById("cal-edit-likes").value || 0),
+        comments: Number(document.getElementById("cal-edit-comments").value || 0),
+        saves: Number(document.getElementById("cal-edit-saves").value || 0),
+      }),
+    });
+    document.getElementById("cal-edit-form")?.classList.add("hidden");
+    await loadAll();
+    showToast("✅ 已更新排期与归因数据");
+  } catch (err) {
+    showToast(`更新失败：${err.message}`);
+  }
+});
 
 document.getElementById("btn-cal-prev").addEventListener("click", () => shiftCalMonth(-1));
 document.getElementById("btn-cal-next").addEventListener("click", () => shiftCalMonth(1));
@@ -2302,6 +2457,11 @@ document.getElementById("btn-cal-add-save").addEventListener("click", async () =
   }
 });
 document.getElementById("cal-table-body").addEventListener("click", async (e) => {
+  const editBtn = e.target.closest(".cal-act-edit");
+  if (editBtn) {
+    openCalendarEditForm(editBtn.dataset.id);
+    return;
+  }
   const pubBtn = e.target.closest(".cal-act-pub");
   const delBtn = e.target.closest(".cal-act-del");
   try {

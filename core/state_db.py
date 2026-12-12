@@ -727,6 +727,92 @@ def update_content_status(item_id: int, status: str, db_path: Path | None = None
         conn.close()
 
 
+def update_content_item(
+    item_id: int,
+    *,
+    title: str | None = None,
+    scheduled_date: str | None = None,
+    format_id: str | None = None,
+    status: str | None = None,
+    notes: str | None = None,
+    views: int | None = None,
+    likes: int | None = None,
+    comments: int | None = None,
+    saves: int | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Edit / reschedule an existing content calendar item and optionally update metrics."""
+    conn = _connect(db_path)
+    try:
+        row = conn.execute("SELECT * FROM content_items WHERE id = ?", (int(item_id),)).fetchone()
+        if not row:
+            return None
+        cur_item = dict(row)
+
+        new_title = cur_item["title"] if title is None else title.strip()
+        if not new_title:
+            raise ValueError("title cannot be empty")
+
+        new_date = cur_item["published_at"]
+        if scheduled_date is not None:
+            clean_date = scheduled_date.strip()
+            if not re.match(r"^\d{4}-\d{2}-\d{2}", clean_date):
+                raise ValueError("scheduled_date must start with YYYY-MM-DD")
+            new_date = clean_date
+
+        new_format = cur_item["format_id"] if format_id is None else format_id.strip()
+        new_status = cur_item["status"]
+        if status is not None and status.strip():
+            clean_status = status.strip().lower()
+            if clean_status not in ("scheduled", "draft", "published"):
+                raise ValueError(f"Invalid status: {status}")
+            new_status = clean_status
+
+        try:
+            extra_obj = json.loads(cur_item.get("extra_json") or "{}")
+            if not isinstance(extra_obj, dict):
+                extra_obj = {}
+        except Exception:
+            extra_obj = {}
+        if notes is not None:
+            extra_obj["notes"] = notes.strip()
+
+        new_views = cur_item["views"] if views is None else max(0, _as_int(views))
+        new_likes = cur_item["likes"] if likes is None else max(0, _as_int(likes))
+        new_comments = cur_item["comments"] if comments is None else max(0, _as_int(comments))
+        new_saves = cur_item["saves"] if saves is None else max(0, _as_int(saves))
+        now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+
+        conn.execute(
+            """
+            UPDATE content_items
+            SET title = ?, format_id = ?, status = ?, published_at = ?,
+                views = ?, likes = ?, comments = ?, saves = ?,
+                extra_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                new_title,
+                new_format,
+                new_status,
+                new_date,
+                new_views,
+                new_likes,
+                new_comments,
+                new_saves,
+                json.dumps(extra_obj, ensure_ascii=False),
+                now_iso,
+                int(item_id),
+            ),
+        )
+        conn.commit()
+        updated = dict(conn.execute("SELECT * FROM content_items WHERE id = ?", (int(item_id),)).fetchone())
+        updated["date_key"] = _extract_date_key(updated.get("published_at"), updated.get("updated_at"))
+        return updated
+    finally:
+        conn.close()
+
+
 def delete_content_item(item_id: int, db_path: Path | None = None) -> bool:
     """Delete a content item from SQLite by primary key ID."""
     conn = _connect(db_path)

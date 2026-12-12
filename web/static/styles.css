@@ -895,7 +895,12 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
 }
+
+.cal-cell { cursor: pointer; }
+.cal-cell:hover { border-color: var(--primary); }
+.cal-chip:hover { filter: brightness(1.12); }
 
 .chip-x {
   border-left-color: #38bdf8;
