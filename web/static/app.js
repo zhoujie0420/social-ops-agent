@@ -23,6 +23,8 @@ const state = {
   authStatus: null,
   branding: null,
   brandKit: null,
+  assets: [],
+  pluginsData: null,
   approvals: [],
   templates: null,
   presets: [],
@@ -3512,7 +3514,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, assetsData, pluginsData, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -3530,6 +3532,8 @@ async function loadAll() {
     api("/api/scheduler/status").catch(() => ({ enabled: false })),
     api("/api/approvals").catch(() => ({ approvals: [] })),
     api("/api/brand-kit").catch(() => ({ configured: false })),
+    api("/api/assets").catch(() => ({ assets: [] })),
+    api("/api/plugins").catch(() => ({ enabled: [], plugins: [] })),
     api("/api/templates"),
     api("/api/presets"),
   ]);
@@ -3552,6 +3556,8 @@ async function loadAll() {
   state.schedulerStatus = schedulerStatus;
   state.approvals = approvalsData.approvals || [];
   state.brandKit = brandKitData;
+  state.assets = assetsData.assets || [];
+  state.pluginsData = pluginsData;
   state.templates = tplData;
   state.presets = presetsData.presets || [];
 
@@ -3562,6 +3568,8 @@ async function loadAll() {
   renderSchedulerStatus();
   renderApprovalBar();
   renderBrandKit();
+  renderMediaAssets();
+  renderOverseasPlugins();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();
@@ -4089,3 +4097,148 @@ async function triggerSchedulerTick(dryRun) {
 
 document.getElementById("btn-sched-dryrun")?.addEventListener("click", () => triggerSchedulerTick(true));
 document.getElementById("btn-sched-tick")?.addEventListener("click", () => triggerSchedulerTick(false));
+
+// Media Asset Library & Overseas Platform Plugins
+function renderMediaAssets() {
+  const list = state.assets || [];
+  const badge = document.getElementById("assets-count-badge");
+  const grid = document.getElementById("assets-grid");
+  if (badge) badge.textContent = `${list.length} 个素材`;
+  if (!grid) return;
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty-state">当前工作区暂无上传素材，可点击右上角「⬆ 上传素材」添加产品图或 B-roll</div>`;
+    return;
+  }
+  grid.innerHTML = list
+    .map((a) => {
+      const kb = Math.max(1, Math.round((Number(a.size_bytes) || 0) / 1024));
+      const preview = a.url
+        ? a.kind === "video"
+          ? `<video src="${esc(a.url)}" style="width:100%;height:140px;object-fit:cover;border-radius:8px;" muted preload="metadata"></video>`
+          : `<img src="${esc(a.url)}" alt="${esc(a.original_name)}" style="width:100%;height:140px;object-fit:cover;border-radius:8px;" />`
+        : `<div class="empty-state" style="padding:24px 8px;">${a.kind === "video" ? "🎬 视频素材" : "🖼️ 图片素材"}</div>`;
+      const tagsHtml = (a.tags || []).map((t) => `<span class="badge">${esc(t)}</span>`).join(" ");
+      return `
+        <div class="gallery-card" style="padding:10px;display:flex;flex-direction:column;gap:6px;">
+          ${preview}
+          <div style="font-size:12px;font-weight:600;word-break:break-all;">${esc(a.original_name || a.filename)}</div>
+          <div class="text-muted" style="font-size:11px;">${esc(a.kind)} · ${kb} KB ${tagsHtml}</div>
+          <div class="btn-row" style="margin-top:auto;">
+            ${a.url ? `<button type="button" class="btn btn-ghost btn-asset-copy" data-url="${esc(a.url)}" style="font-size:11px;padding:3px 8px;">📋 复制路径</button>` : ""}
+            <button type="button" class="btn btn-ghost btn-asset-del" data-id="${esc(a.id)}" style="font-size:11px;padding:3px 8px;">🗑</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+document.getElementById("btn-asset-upload")?.addEventListener("click", async () => {
+  const fileEl = document.getElementById("asset-upload-file");
+  const file = fileEl?.files?.[0];
+  if (!file) return showToast("请先选择要上传的图片或视频素材");
+  const tags = document.getElementById("asset-upload-tags")?.value || "";
+  const btn = document.getElementById("btn-asset-upload");
+  btn.disabled = true;
+  btn.textContent = "上传中...";
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取本地文件失败"));
+      reader.readAsDataURL(file);
+    });
+    await api("/api/assets/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: file.name, data_base64: dataUrl, tags }),
+    });
+    fileEl.value = "";
+    if (document.getElementById("asset-upload-tags")) document.getElementById("asset-upload-tags").value = "";
+    const res = await api("/api/assets");
+    state.assets = res.assets || [];
+    renderMediaAssets();
+    showToast(`✅ 已上传素材：${file.name}`);
+  } catch (err) {
+    showToast(`上传失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⬆ 上传素材";
+  }
+});
+
+document.getElementById("assets-grid")?.addEventListener("click", async (e) => {
+  const copyBtn = e.target.closest(".btn-asset-copy");
+  if (copyBtn) {
+    try {
+      await copyToClipboard(copyBtn.dataset.url || "");
+      showToast("✅ 已复制素材路径");
+    } catch (err) {
+      showToast(`复制失败：${err.message}`);
+    }
+    return;
+  }
+  const delBtn = e.target.closest(".btn-asset-del");
+  if (!delBtn) return;
+  if (!window.confirm("确定删除该工作区素材吗？")) return;
+  try {
+    await api("/api/assets/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: delBtn.dataset.id }),
+    });
+    const res = await api("/api/assets");
+    state.assets = res.assets || [];
+    renderMediaAssets();
+    showToast("🗑 已删除素材");
+  } catch (err) {
+    showToast(`删除失败：${err.message}`);
+  }
+});
+
+function renderOverseasPlugins() {
+  const list = state.pluginsData?.plugins || [];
+  const enabledCount = (state.pluginsData?.enabled || []).length;
+  const badge = document.getElementById("plugins-count-badge");
+  const box = document.getElementById("overseas-plugins-list");
+  if (badge) {
+    badge.textContent = `${enabledCount} / ${list.length} 已启用`;
+    badge.className = `badge ${enabledCount > 0 ? "badge-ok" : "badge-info"}`;
+  }
+  if (!box) return;
+  box.innerHTML = list
+    .map(
+      (p) => `
+      <div class="channel-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <strong>${esc(p.name)}</strong>
+          <label class="checkbox-inline">
+            <input type="checkbox" class="plugin-toggle-cb" data-plugin-id="${esc(p.id)}" ${p.enabled ? "checked" : ""} />
+            ${p.enabled ? "已启用" : "未启用"}
+          </label>
+        </div>
+        <div class="text-muted" style="font-size:11px;margin-top:6px;">区域：${esc(p.region)} · 规格：${esc(p.format)}</div>
+        <div class="text-muted" style="font-size:11px;margin-top:4px;">官方接口：${esc(p.official_api)}</div>
+        <div class="text-muted" style="font-size:11px;margin-top:4px;">复用引擎：${esc(p.reuses_engine)}</div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+document.getElementById("overseas-plugins-list")?.addEventListener("change", async (e) => {
+  const cb = e.target.closest(".plugin-toggle-cb");
+  if (!cb) return;
+  try {
+    state.pluginsData = await api("/api/plugins/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: cb.dataset.pluginId, enabled: cb.checked }),
+    });
+    renderOverseasPlugins();
+    showToast(`${cb.checked ? "✅ 已启用" : "已停用"} ${cb.dataset.pluginId} 插件`);
+  } catch (err) {
+    cb.checked = !cb.checked;
+    showToast(`切换失败：${err.message}`);
+  }
+});

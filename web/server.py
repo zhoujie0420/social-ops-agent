@@ -27,13 +27,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, auth, branding, demo_profiles, guardrails, notifier, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import __version__, assets, auth, branding, demo_profiles, guardrails, notifier, plugins, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
 LOCAL_CONFIG_PATH = REPO_ROOT / "config" / "accounts.local.yaml"
 EXAMPLE_CONFIG_PATH = REPO_ROOT / "config" / "accounts.example.yaml"
-ALLOWED_MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mp3", ".wav"}
+ALLOWED_MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mp3", ".wav"}
 ALLOWED_PLATFORMS = ("x", "xiaohongshu", "douyin")
 ALLOWED_DOUYIN_RATES = ("+15%", "+22%", "+28%", "+35%")
 JOBS: dict[str, dict[str, Any]] = {}
@@ -813,6 +813,41 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/assets/upload":
+            body = self._read_json_body(max_bytes=36_000_000)
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body or file exceeds upload size limit"})
+                return
+            try:
+                rec = assets.save_asset_base64(
+                    filename=str(body.get("filename") or ""),
+                    data_base64=str(body.get("data_base64") or ""),
+                    tags=body.get("tags"),
+                    note=str(body.get("note") or ""),
+                )
+                self._send_json(200, {"ok": True, "asset": rec})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/assets/delete":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            ok = assets.delete_asset(str(body.get("id") or ""))
+            self._send_json(200 if ok else 404, {"ok": ok})
+            return
+        if path == "/api/plugins/toggle":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                res = plugins.toggle_plugin(str(body.get("id") or ""), bool(body.get("enabled")))
+                self._send_json(200, {"ok": True, **res})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
         if path == "/api/scheduler/tick":
             body = self._read_json_body() or {}
             res = scheduler.run_scheduler_tick(
@@ -837,6 +872,38 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
+        elif path == "/api/assets":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "demo_mode": True,
+                        "assets": [
+                            {
+                                "id": "ast_demo_001",
+                                "filename": "product_hero.png",
+                                "original_name": "product_hero.png",
+                                "kind": "image",
+                                "mime_type": "image/png",
+                                "size_bytes": 248120,
+                                "tags": ["product", "cover"],
+                                "note": "主图产品白底素材（演示）",
+                                "url": "",
+                                "created_at": "2026-12-12T10:00:00+08:00",
+                            }
+                        ],
+                    },
+                )
+            else:
+                kind = (qs.get("kind") or [""])[0].strip().lower() or None
+                tag = (qs.get("tag") or [""])[0].strip() or None
+                self._send_json(200, {"assets": assets.list_assets(kind=kind, tag=tag)})
+        elif path == "/api/plugins":
+            if FORCE_DEMO_MODE:
+                cat = [{**p, "enabled": p["id"] in ("tiktok", "instagram")} for p in plugins.OVERSEAS_PLUGINS]
+                self._send_json(200, {"demo_mode": True, "enabled": ["instagram", "tiktok"], "plugins": cat})
+            else:
+                self._send_json(200, plugins.list_plugins())
         elif path == "/api/scheduler/status":
             if FORCE_DEMO_MODE:
                 self._send_json(
@@ -1170,6 +1237,41 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/assets/upload":
+            body = self._read_json_body(max_bytes=36_000_000)
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body or file exceeds upload size limit"})
+                return
+            try:
+                rec = assets.save_asset_base64(
+                    filename=str(body.get("filename") or ""),
+                    data_base64=str(body.get("data_base64") or ""),
+                    tags=body.get("tags"),
+                    note=str(body.get("note") or ""),
+                )
+                self._send_json(200, {"ok": True, "asset": rec})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/assets/delete":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            ok = assets.delete_asset(str(body.get("id") or ""))
+            self._send_json(200 if ok else 404, {"ok": ok})
+            return
+        if path == "/api/plugins/toggle":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                res = plugins.toggle_plugin(str(body.get("id") or ""), bool(body.get("enabled")))
+                self._send_json(200, {"ok": True, **res})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             return
         if path == "/api/scheduler/tick":
             body = self._read_json_body() or {}

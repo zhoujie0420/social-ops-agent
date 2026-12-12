@@ -343,6 +343,21 @@
               </table>
             </div>
           </div>
+
+          <div id="media-assets-card" class="card mt-16">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">🖼️ 工作区素材库（Media Assets） <span id="assets-count-badge" class="badge badge-info">0 个素材</span></h2>
+                <p class="card-sub">按当前品牌工作区隔离保存产品实拍图、Logo 与 B-roll 视频片段（支持 PNG/JPG/WebP/GIF/MP4/WebM，≤25 MB）</p>
+              </div>
+              <div class="btn-row">
+                <input id="asset-upload-file" class="text-input" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm" style="max-width:220px; padding:4px;" />
+                <input id="asset-upload-tags" class="text-input" type="text" placeholder="标签如 product,cover" style="max-width:160px;" />
+                <button id="btn-asset-upload" class="btn btn-primary" type="button">⬆ 上传素材</button>
+              </div>
+            </div>
+            <div id="assets-grid" class="gallery-grid"></div>
+          </div>
         </section>
 
         <!-- VIEW 2: STUDIO & DRAFTS -->
@@ -687,6 +702,21 @@
                 <tbody id="publish-jobs-body"></tbody>
               </table>
             </div>
+          </div>
+
+          <div id="media-assets-card" class="card mt-16">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">🖼️ 工作区素材库（Media Assets） <span id="assets-count-badge" class="badge badge-info">0 个素材</span></h2>
+                <p class="card-sub">按当前品牌工作区隔离保存产品实拍图、Logo 与 B-roll 视频片段（支持 PNG/JPG/WebP/GIF/MP4/WebM，≤25 MB）</p>
+              </div>
+              <div class="btn-row">
+                <input id="asset-upload-file" class="text-input" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm" style="max-width:220px; padding:4px;" />
+                <input id="asset-upload-tags" class="text-input" type="text" placeholder="标签如 product,cover" style="max-width:160px;" />
+                <button id="btn-asset-upload" class="btn btn-primary" type="button">⬆ 上传素材</button>
+              </div>
+            </div>
+            <div id="assets-grid" class="gallery-grid"></div>
           </div>
         </section>
 
@@ -1112,6 +1142,16 @@
                   <button id="btn-bk-save" class="btn btn-primary" type="button">💾 保存 Brand Kit</button>
                 </div>
               </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">🌍 海外出海平台插件包（TikTok / Instagram / YouTube Shorts） <span id="plugins-count-badge" class="badge badge-info">0 已启用</span></h2>
+                  <p class="card-sub">按当前品牌工作区独立启停海外渠道规格与官方 API 适配元数据，复用现有 Remotion 9:16 视频与卡片渲染引擎</p>
+                </div>
+              </div>
+              <div id="overseas-plugins-list" class="channel-grid"></div>
             </div>
 
             <div class="card">

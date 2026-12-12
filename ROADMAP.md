@@ -29,9 +29,11 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.16**: Calendar Week & Agenda views (`月视图` / `周视图` / `议程视图`), overdue item highlighting, and two-step confirmed batch date shifts (`state_db.batch_shift_calendar_dates` + `POST /api/calendar/batch-shift` with mandatory `dry_run` before/after preview).
 - [x] **v1.17**: Standalone zero-dependency Residential-IP Edge Publisher Worker CLI (`scripts/edge_worker.py`) for polling cloud `edge_worker` jobs, safely downloading staged media + `copy_text.txt`, opening local creator upload pages, and reporting publish outcomes back to the server.
 - [x] **v1.18**: Background Schedule Runner & Overdue Alerts (`core/scheduler.py`, `agent_cli.py tick`, `/api/scheduler/*`, optional `SOA_SCHEDULER_ENABLED=true` daemon, and Calendar dry-run/live trigger controls).
+- [x] **v1.19**: Per-workspace Media Asset Library (`core/assets.py` with magic-byte validated PNG/JPG/WebP/GIF/MP4/WebM uploads) and Overseas Platform Plugin Catalog (`core/plugins.py` for TikTok, Instagram Reels/Carousel, and YouTube Shorts).
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.19 — Media Asset Library & Overseas Platform Plugins**: Per-workspace product photo/B-roll asset library for card & Remotion templates, plus TikTok / Instagram Reels policy & template packs.
+- [ ] **v1.20 — Commercial License Key Verification & Audit Log Export**: Offline signed commercial License Key validation (`core/licensing.py`) for private agency deployments (workspace quota & expiry) plus exportable team activity audit logs.
+- [ ] **v1.21 — Automated Metrics Backfill Importers**: One-click CSV/JSON analytics importers for Xiaohongshu Creator Center exports and X Analytics CSVs to automate attribution win-rate updates.
 
 ### Release ordering
 1. Draft recovery comes first because it protects content when the browser closes or reloads unexpectedly.

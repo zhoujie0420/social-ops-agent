@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.19.0] - 2026-12-12
+- **Per-Workspace Media Asset Library (`core/assets.py`, `/api/assets*`)**: Added isolated product photo, logo, and B-roll video storage under `runtime/assets/` with strict extension + magic-byte validation (`PNG/JPG/WebP/GIF/MP4/WebM`, 25 MB limit), tag filtering, 1-click `/media/assets/...` path copy, and an inline Media Library gallery in Studio.
+- **Overseas Platform Plugin Catalog (`core/plugins.py`, `/api/plugins*`)**: Added declarative overseas DTC platform plugin registry (`TikTok Short Video`, `Instagram Reels & Carousel`, `YouTube Shorts`) with per-workspace activation (`runtime/plugins.json`), compliance metadata, official API specifications, and Settings toggle cards.
+
 ## [1.18.0] - 2026-12-12
 - **Background Schedule Runner & Overdue Alerts (`core/scheduler.py`)**: Added idempotent scheduler tick engine that dispatches due `x_api_v2` publish jobs, stages due `browser_handoff` jobs with Feishu/WeCom/Telegram/DingTalk reminders, and sends overdue calendar digests.
 - **CLI, API & Calendar UI Controls**: Added `python3 core/agent_cli.py tick [--dry-run] [--json]`, `GET /api/scheduler/status`, `POST /api/scheduler/tick`, optional in-process daemon (`SOA_SCHEDULER_ENABLED=true`, `SOA_SCHEDULER_INTERVAL=300`), and Calendar UI **🧪 调度演练 / ▶ 立即巡检触发** controls.

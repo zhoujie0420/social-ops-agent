@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import auth, branding, guardrails, mcp_server, notifier, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import assets, auth, branding, guardrails, mcp_server, notifier, plugins, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -1345,6 +1345,58 @@ class TestSchedulerRunner(unittest.TestCase):
                 state_db.RUNTIME_DIR = orig_rt
                 state_db.DEFAULT_DB_PATH = orig_db
                 notifier.LOCAL_CONFIG_PATH = orig_cfg
+
+
+class TestAssetsAndOverseasPlugins(unittest.TestCase):
+    def test_asset_upload_validation_filter_delete_and_plugins_toggle(self) -> None:
+        import base64
+
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            orig_rt = state_db.RUNTIME_DIR
+            try:
+                state_db.RUNTIME_DIR = rt
+                png_b64 = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\nfake-png-bytes").decode("ascii")
+                rec = assets.save_asset_base64(
+                    filename="hero_product.png",
+                    data_base64=png_b64,
+                    tags="product, cover",
+                    note="Hero shot",
+                )
+                self.assertEqual(rec["kind"], "image")
+                self.assertEqual(rec["tags"], ["product", "cover"])
+                self.assertTrue(rec["url"].startswith("/media/assets/"))
+
+                # Filter by tag and kind
+                self.assertEqual(len(assets.list_assets(kind="image", tag="product")), 1)
+                self.assertEqual(len(assets.list_assets(kind="video")), 0)
+
+                # Reject disallowed extension & mismatched magic bytes
+                with self.assertRaises(ValueError):
+                    assets.save_asset_base64(filename="evil.svg", data_base64=png_b64)
+                with self.assertRaises(ValueError):
+                    assets.save_asset_base64(
+                        filename="fake.png",
+                        data_base64=base64.b64encode(b"not-a-png").decode("ascii"),
+                    )
+
+                self.assertTrue(assets.delete_asset(rec["id"]))
+                self.assertEqual(len(assets.list_assets()), 0)
+
+                # Overseas platform plugins toggle
+                p0 = plugins.list_plugins(rt)
+                self.assertEqual(len(p0["plugins"]), 3)
+                self.assertEqual(p0["enabled"], [])
+                p1 = plugins.toggle_plugin("tiktok", True, rt)
+                self.assertEqual(p1["enabled"], ["tiktok"])
+                p2 = plugins.toggle_plugin("instagram", True, rt)
+                self.assertEqual(p2["enabled"], ["instagram", "tiktok"])
+                p3 = plugins.toggle_plugin("tiktok", False, rt)
+                self.assertEqual(p3["enabled"], ["instagram"])
+                with self.assertRaises(ValueError):
+                    plugins.toggle_plugin("unknown_plat", True, rt)
+            finally:
+                state_db.RUNTIME_DIR = orig_rt
 
 
 if __name__ == "__main__":
