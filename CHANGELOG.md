@@ -2,6 +2,17 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.13.0] - 2026-12-12
+- **Unified Server Publishing Pipeline (`core/publisher.py`, `publish_jobs` SQLite table)**: Added a guardrail-enforced server publishing queue supporting three production-safe delivery modes:
+  - **X Official API v2 (`x_api_v2`)**: Pure-stdlib OAuth 1.0a HMAC-SHA1 signing, image upload (`media/upload.json`), `POST /2/tweets`, dry-run previewing, masked per-workspace credential storage/clearing in Settings, and automatic `state_db` attribution ingest on success.
+  - **Server Browser Handoff (`browser_handoff`)**: Stages rendered PNG/MP4 assets and `handoff_manifest.json` into `runtime/browser_handoff/<workspace>/<job_id>/` (mounted read-only at `/home/seluser/handoff` in `docker-compose.browser.yml`), transitioning jobs to `awaiting_confirm` for human-in-the-loop confirmation in `/browser/` (noVNC).
+  - **Edge Worker Pull Queue (`edge_worker`)**: Added atomic `POST /api/publish/edge/claim`, `POST /api/publish/edge/report`, and path-contained artifact downloads (`GET /api/publish/jobs/<id>/artifact/<filename>`) gated by `SOA_EDGE_WORKER_TOKEN` for home-broadband / AdsPower local publisher workers.
+- **Studio Publish Queue & Settings UI**: Added `🚀 入发布队列` actions across X, Xiaohongshu, and Douyin Studios, an interactive Publish Queue table (`🧪 演练` / `▶ 执行` / `✅ 确认已发` / `✕`), and [docs/SERVER_PUBLISHING.md](docs/SERVER_PUBLISHING.md).
+
+## [1.12.0] - 2026-12-12
+- **Local Autosave & Draft Recovery (`web/static/draft_recovery.js`)**: Debounce-saves in-progress X, Xiaohongshu, and Douyin editor fields to browser `localStorage` keyed by workspace/platform/episode (with `pagehide`/`beforeunload` flush, strict field whitelisting so secrets/webhooks/API keys are never stored, and read-only Demo mode bypass).
+- **Restore & Discard Recovery Banners**: On reload or episode switch, detects when a saved local snapshot differs from the server draft and surfaces one-click `🔄 恢复本地草稿` / `🗑 丢弃暂存` banners per Studio; automatically clears snapshots on save, render, rollback, explicit discard, or workspace deletion, and tracks Brand Preset application as dirty edits.
+
 ## [1.11.0] - 2026-12-12
 - **Single-User Server Browser Prototype**: Added an optional Selenium Chromium sidecar with a persistent browser profile per active workspace, password-gated noVNC viewer embedded at `/browser/`, and workbench APIs to start, inspect, and stop one browser session. Demo mode disables browser controls; Selenium ports remain private to Docker networking.
 

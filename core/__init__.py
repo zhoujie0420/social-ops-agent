@@ -1,3 +1,3 @@
 """Core offline Agent brain modules for social-ops-agent."""
 
-__version__ = "1.11.0"
+__version__ = "1.13.0"

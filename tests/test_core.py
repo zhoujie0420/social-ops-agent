@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, mcp_server, notifier, renderer, router, state_db, workspaces  # noqa: E402
+from core import guardrails, mcp_server, notifier, publisher, renderer, router, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -873,6 +874,145 @@ class TestGuardrailsAutoFix(unittest.TestCase):
             )
             self.assertTrue(fx_dy["compliance"]["passed"], fx_dy)
             self.assertIn("#抖音前沿科技首发计划", fx_dy["title"])
+
+
+class TestDraftRecoveryFrontend(unittest.TestCase):
+    def test_recovery_script_and_banners_wired(self) -> None:
+        html = (REPO_ROOT / "web" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('/static/draft_recovery.js', html)
+        for banner_id in ("x-recovery-banner", "xhs-recovery-banner", "dy-recovery-banner"):
+            self.assertIn(f'id="{banner_id}"', html)
+
+    def test_draft_recovery_js_unit_suite(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+        proc = subprocess.run(
+            [node_bin, str(REPO_ROOT / "tests" / "test_draft_recovery.js")],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("PASS:", proc.stdout)
+
+
+class TestServerPublisherPipeline(unittest.TestCase):
+    def test_oauth1_header_and_config_mask_clear(self) -> None:
+        hdr = publisher.build_oauth1_header(
+            method="POST",
+            url="https://api.x.com/2/tweets",
+            consumer_key="ck_test",
+            consumer_secret="cs_test",
+            token="tk_test",
+            token_secret="ts_test",
+            nonce="fixednonce123",
+            timestamp="1700000000",
+        )
+        self.assertTrue(hdr.startswith("OAuth "))
+        self.assertIn('oauth_consumer_key="ck_test"', hdr)
+        self.assertIn('oauth_signature_method="HMAC-SHA1"', hdr)
+        self.assertIn("oauth_signature=", hdr)
+
+        with tempfile.TemporaryDirectory() as td:
+            orig_cfg = notifier.LOCAL_CONFIG_PATH
+            orig_db = state_db.DEFAULT_DB_PATH
+            try:
+                notifier.LOCAL_CONFIG_PATH = Path(td) / "accounts.local.yaml"
+                state_db.DEFAULT_DB_PATH = Path(td) / "state.db"
+                st1 = publisher.save_publishing_config(
+                    api_key="key_demo_123456",
+                    api_secret="sec_demo_123456",
+                    access_token="tok_demo_123456",
+                    access_token_secret="tsec_demo_123456",
+                )
+                self.assertTrue(st1["x_api_v2"]["configured"])
+                self.assertNotIn("key_demo_123456", st1["x_api_v2"]["api_key_masked"])
+
+                st2 = publisher.save_publishing_config(clear_x_api=True)
+                self.assertFalse(st2["x_api_v2"]["configured"])
+            finally:
+                notifier.LOCAL_CONFIG_PATH = orig_cfg
+                state_db.DEFAULT_DB_PATH = orig_db
+
+    def test_enqueue_compliance_handoff_edge_claim_and_confirm(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            db_path = rt / "state.db"
+            (rt / "x").mkdir(parents=True, exist_ok=True)
+            (rt / "xiaohongshu").mkdir(parents=True, exist_ok=True)
+
+            orig_rt = state_db.RUNTIME_DIR
+            orig_db = state_db.DEFAULT_DB_PATH
+            orig_cfg = notifier.LOCAL_CONFIG_PATH
+            try:
+                state_db.RUNTIME_DIR = rt
+                state_db.DEFAULT_DB_PATH = db_path
+                notifier.LOCAL_CONFIG_PATH = Path(td) / "accounts.local.yaml"
+
+                # 1. X non-compliant draft blocked on execute
+                (rt / "x" / "current_draft.json").write_text(
+                    json.dumps({"main_post": "Rates moved #Macro https://example.com", "card_headline": "Macro"}),
+                    encoding="utf-8",
+                )
+                bad = publisher.enqueue_from_studio(platform="x", mode="x_api_v2", execute_now=True, db_path=db_path)
+                self.assertFalse(bad["ok"])
+                self.assertEqual(bad["job"]["status"], "failed")
+
+                # 2. X compliant draft passes dry_run
+                (rt / "x" / "current_draft.json").write_text(
+                    json.dumps({"main_post": "Real yields stayed sticky while order book depth thinned into close.", "card_headline": "Macro Tape"}),
+                    encoding="utf-8",
+                )
+                (rt / "x" / "card.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+                good = publisher.enqueue_from_studio(
+                    platform="x", mode="x_api_v2", execute_now=True, dry_run=True, db_path=db_path
+                )
+                self.assertTrue(good["ok"], good)
+                self.assertEqual(good["preview"]["media_files"], ["card.png"])
+
+                # 3. Xiaohongshu browser_handoff stages media + manifest and confirms into state_db
+                (rt / "xiaohongshu" / "current_draft.json").write_text(
+                    json.dumps({
+                        "title": "下班后随手记录的一天",
+                        "body": "今天整理桌面顺手把日常流程理顺了，效率比之前轻松不少。",
+                        "format_id": "life_comic",
+                        "hashtags": ["#生活记录"],
+                    }, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                (rt / "xiaohongshu" / "card_01.png").write_bytes(b"\x89PNG\r\n\x1a\nxhs")
+                staged = publisher.enqueue_from_studio(
+                    platform="xiaohongshu", mode="browser_handoff", execute_now=True, db_path=db_path
+                )
+                self.assertTrue(staged["ok"], staged)
+                self.assertEqual(staged["job"]["status"], "awaiting_confirm")
+                self.assertIn("card_01.png", staged["staged_files"])
+
+                # Path traversal blocked on artifact lookup
+                self.assertIsNone(publisher.resolve_job_artifact(staged["job"]["id"], "../state.db", db_path=db_path))
+                art = publisher.resolve_job_artifact(staged["job"]["id"], "card_01.png", db_path=db_path)
+                self.assertIsNotNone(art)
+
+                confirmed = publisher.confirm_job_published(
+                    staged["job"]["id"], external_url="https://www.xiaohongshu.com/explore/demo1", db_path=db_path
+                )
+                self.assertEqual(confirmed["job"]["status"], "published")
+                items = state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path)
+                self.assertTrue(any(it.get("title") == "下班后随手记录的一天" for it in items))
+
+                # 4. Edge Worker atomic claim
+                ew = publisher.enqueue_from_studio(platform="xiaohongshu", mode="edge_worker", db_path=db_path)
+                claimed = state_db.claim_next_edge_job("mac-mini-home", platforms=["xiaohongshu"], db_path=db_path)
+                self.assertIsNotNone(claimed)
+                self.assertEqual(claimed["id"], ew["job"]["id"])
+                self.assertEqual(claimed["status"], "preparing")
+                self.assertIsNone(state_db.claim_next_edge_job("mac-mini-home", platforms=["xiaohongshu"], db_path=db_path))
+            finally:
+                state_db.RUNTIME_DIR = orig_rt
+                state_db.DEFAULT_DB_PATH = orig_db
+                notifier.LOCAL_CONFIG_PATH = orig_cfg
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ services:
       SE_NODE_SESSION_TIMEOUT: "28800"
     volumes:
       - browser-profiles:/home/seluser/browser-profiles
+      - ./runtime:/home/seluser/handoff:ro
     restart: unless-stopped
 
 volumes:

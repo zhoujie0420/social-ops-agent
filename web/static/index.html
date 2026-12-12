@@ -309,6 +309,38 @@
               </div>
             </div>
           </div>
+
+          <div id="publish-queue-card" class="card mt-16">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">🚀 服务器发布队列 <span id="pub-queue-badge" class="badge badge-info">0 待发</span></h2>
+                <p class="card-sub">X 支持官方 API v2 直发；小红书与抖音支持「服务器浏览器交接（/browser/）」或「本地 Edge Worker 拉取」防风控发布</p>
+              </div>
+              <div class="btn-row">
+                <select id="pub-mode-select" class="select-input" style="width:auto;">
+                  <option value="auto">自动匹配通道（X 走 API / 小红书与抖音走浏览器交接）</option>
+                  <option value="x_api_v2">X 官方 API v2 直发</option>
+                  <option value="browser_handoff">服务器浏览器交接（挂载素材 + noVNC）</option>
+                  <option value="edge_worker">本地 Edge Worker 拉取队列</option>
+                </select>
+                <button id="btn-pub-refresh" class="btn btn-ghost" type="button">↻ 刷新队列</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>任务 / 标题</th>
+                    <th>平台 & 通道</th>
+                    <th>状态</th>
+                    <th>详情 / 交接路径</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="publish-jobs-body"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
         <!-- VIEW 2: STUDIO & DRAFTS -->
@@ -349,9 +381,11 @@
                   <button id="btn-x-autofix" class="btn btn-secondary">✨ 一键净化</button>
                   <button id="btn-x-copy" class="btn btn-secondary">📋 复制纯英文主贴</button>
                   <button id="btn-x-push" class="btn btn-secondary">📲 推飞书</button>
+                  <button id="btn-x-enqueue" class="btn btn-secondary">🚀 入发布队列</button>
                   <button id="btn-x-mark" class="btn btn-primary">✅ 标记已发布入库</button>
                 </div>
               </div>
+              <div id="x-recovery-banner" class="banner banner-warn recovery-banner hidden" role="status" aria-live="polite"></div>
               <div id="x-compliance-banner" class="banner hidden"></div>
               <div class="grid-studio-x">
                 <div class="media-box">
@@ -425,9 +459,11 @@
                   <button id="btn-xhs-autofix" class="btn btn-secondary">✨ 一键净化</button>
                   <button id="btn-xhs-copy" class="btn btn-secondary">📋 复制标题+正文</button>
                   <button id="btn-xhs-push" class="btn btn-secondary">📲 推飞书</button>
+                  <button id="btn-xhs-enqueue" class="btn btn-secondary">🚀 入发布队列</button>
                   <button id="btn-xhs-mark" class="btn btn-primary">✅ 标记已发布入库</button>
                 </div>
               </div>
+              <div id="xhs-recovery-banner" class="banner banner-warn recovery-banner hidden" role="status" aria-live="polite"></div>
               <div id="xhs-cooldown-banner" class="banner banner-info"></div>
               <div id="xhs-compliance-banner" class="banner hidden"></div>
               <div class="grid-studio-x">
@@ -518,9 +554,11 @@
                   <button id="btn-dy-autofix" class="btn btn-secondary">✨ 一键净化</button>
                   <button id="btn-dy-copy" class="btn btn-secondary">📋 复制标题</button>
                   <button id="btn-dy-push" class="btn btn-secondary">📲 推飞书</button>
+                  <button id="btn-dy-enqueue" class="btn btn-secondary">🚀 入发布队列</button>
                   <button id="btn-dy-mark" class="btn btn-primary">✅ 标记已发布入库</button>
                 </div>
               </div>
+              <div id="dy-recovery-banner" class="banner banner-warn recovery-banner hidden" role="status" aria-live="polite"></div>
               <div id="dy-render-status" class="banner banner-info hidden"></div>
               <div id="dy-compliance-banner" class="banner hidden"></div>
               <div class="grid-studio-dy">
@@ -601,6 +639,38 @@
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div id="publish-queue-card" class="card mt-16">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">🚀 服务器发布队列 <span id="pub-queue-badge" class="badge badge-info">0 待发</span></h2>
+                <p class="card-sub">X 支持官方 API v2 直发；小红书与抖音支持「服务器浏览器交接（/browser/）」或「本地 Edge Worker 拉取」防风控发布</p>
+              </div>
+              <div class="btn-row">
+                <select id="pub-mode-select" class="select-input" style="width:auto;">
+                  <option value="auto">自动匹配通道（X 走 API / 小红书与抖音走浏览器交接）</option>
+                  <option value="x_api_v2">X 官方 API v2 直发</option>
+                  <option value="browser_handoff">服务器浏览器交接（挂载素材 + noVNC）</option>
+                  <option value="edge_worker">本地 Edge Worker 拉取队列</option>
+                </select>
+                <button id="btn-pub-refresh" class="btn btn-ghost" type="button">↻ 刷新队列</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>任务 / 标题</th>
+                    <th>平台 & 通道</th>
+                    <th>状态</th>
+                    <th>详情 / 交接路径</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="publish-jobs-body"></tbody>
+              </table>
             </div>
           </div>
         </section>
@@ -888,6 +958,42 @@
             <div class="card">
               <div class="card-head">
                 <div>
+                  <h2 class="card-title">🚀 服务器发布通道（X API v2 / 浏览器交接 / Edge Worker） <span id="pub-x-badge" class="badge badge-warn">未配置 X API</span></h2>
+                  <p class="card-sub">X 官方 API v2 凭据仅保存在 gitignored 的 accounts.local.yaml 或 SOA_X_* 环境变量中，绝不回传明文</p>
+                </div>
+              </div>
+              <div class="form-stack">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label>X API Key (Consumer Key)</label>
+                    <input id="pub-x-api-key" class="text-input" type="password" placeholder="留空保留原值" />
+                  </div>
+                  <div class="form-field">
+                    <label>X API Secret (Consumer Secret)</label>
+                    <input id="pub-x-api-secret" class="text-input" type="password" placeholder="留空保留原值" />
+                  </div>
+                  <div class="form-field">
+                    <label>X Access Token</label>
+                    <input id="pub-x-access-token" class="text-input" type="password" placeholder="留空保留原值" />
+                  </div>
+                  <div class="form-field">
+                    <label>X Access Token Secret</label>
+                    <input id="pub-x-access-secret" class="text-input" type="password" placeholder="留空保留原值" />
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <span id="pub-x-masked-note" class="text-muted"></span>
+                  <div class="btn-row">
+                    <button id="btn-pub-x-clear" class="btn btn-ghost hidden" type="button">🧹 清除 X 密钥</button>
+                    <button id="btn-pub-x-save" class="btn btn-primary" type="button">💾 保存发布凭据</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
                   <h2 class="card-title">多渠道推送中心（安全脱敏展示）</h2>
                   <p class="card-sub">接口绝不暴露真实 Webhook 与 Token，密钥配置在 gitignored 的 accounts.local.yaml 或环境变量</p>
                 </div>
@@ -1013,6 +1119,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+  <script src="/static/draft_recovery.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

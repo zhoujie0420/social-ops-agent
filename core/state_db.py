@@ -78,6 +78,27 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             dry_run INTEGER DEFAULT 0,
             detail TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS publish_jobs (
+            id TEXT PRIMARY KEY,
+            platform TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            title TEXT,
+            payload_json TEXT NOT NULL,
+            media_paths_json TEXT NOT NULL DEFAULT '[]',
+            handoff_dir TEXT,
+            worker_id TEXT,
+            scheduled_for TEXT,
+            external_id TEXT,
+            external_url TEXT,
+            error_message TEXT,
+            attempt_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            published_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_publish_jobs_status ON publish_jobs(status, platform);
         """
     )
     conn.commit()
@@ -1011,3 +1032,201 @@ def export_report(
         )
 
     return "social-ops-report.md", "text/markdown; charset=utf-8", "\n".join(lines) + "\n"
+
+
+def _row_to_publish_job(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    try:
+        d["payload"] = json.loads(d.pop("payload_json", "{}") or "{}")
+    except json.JSONDecodeError:
+        d["payload"] = {}
+    try:
+        d["media_paths"] = json.loads(d.pop("media_paths_json", "[]") or "[]")
+    except json.JSONDecodeError:
+        d["media_paths"] = []
+    return d
+
+
+def create_publish_job(
+    *,
+    job_id: str,
+    platform: str,
+    mode: str,
+    title: str,
+    payload: dict[str, Any],
+    media_paths: list[str] | None = None,
+    scheduled_for: str | None = None,
+    status: str = "queued",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO publish_jobs (
+                id, platform, mode, status, title, payload_json, media_paths_json,
+                scheduled_for, attempt_count, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            """,
+            (
+                job_id,
+                platform,
+                mode,
+                status,
+                title[:240],
+                json.dumps(payload or {}, ensure_ascii=False),
+                json.dumps(media_paths or [], ensure_ascii=False),
+                scheduled_for or "",
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM publish_jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row_to_publish_job(row)
+    finally:
+        conn.close()
+
+
+def get_publish_job(job_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    conn = _connect(db_path)
+    try:
+        row = conn.execute("SELECT * FROM publish_jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row_to_publish_job(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_publish_jobs(
+    *,
+    platform: str | None = None,
+    status: str | None = None,
+    limit: int = 40,
+    db_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    conn = _connect(db_path)
+    try:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if platform and platform in ("x", "xiaohongshu", "douyin"):
+            clauses.append("platform = ?")
+            params.append(platform)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(int(limit), 200)))
+        rows = conn.execute(
+            f"SELECT * FROM publish_jobs {where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            params,
+        ).fetchall()
+        return [_row_to_publish_job(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def update_publish_job(
+    job_id: str,
+    *,
+    status: str | None = None,
+    handoff_dir: str | None = None,
+    worker_id: str | None = None,
+    external_id: str | None = None,
+    external_url: str | None = None,
+    error_message: str | None = None,
+    increment_attempt: bool = False,
+    published_at: str | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        existing = conn.execute("SELECT * FROM publish_jobs WHERE id = ?", (job_id,)).fetchone()
+        if not existing:
+            return None
+        sets = ["updated_at = ?"]
+        params: list[Any] = [now]
+        if status is not None:
+            sets.append("status = ?")
+            params.append(status)
+        if handoff_dir is not None:
+            sets.append("handoff_dir = ?")
+            params.append(handoff_dir)
+        if worker_id is not None:
+            sets.append("worker_id = ?")
+            params.append(worker_id)
+        if external_id is not None:
+            sets.append("external_id = ?")
+            params.append(external_id)
+        if external_url is not None:
+            sets.append("external_url = ?")
+            params.append(external_url)
+        if error_message is not None:
+            sets.append("error_message = ?")
+            params.append(error_message[:600])
+        if increment_attempt:
+            sets.append("attempt_count = attempt_count + 1")
+        if published_at is not None:
+            sets.append("published_at = ?")
+            params.append(published_at)
+        params.append(job_id)
+        conn.execute(f"UPDATE publish_jobs SET {', '.join(sets)} WHERE id = ?", params)
+        conn.commit()
+        row = conn.execute("SELECT * FROM publish_jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row_to_publish_job(row) if row else None
+    finally:
+        conn.close()
+
+
+def claim_next_edge_job(
+    worker_id: str,
+    platforms: list[str] | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Atomically claim the oldest queued edge_worker publish job."""
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        valid_plats = [p for p in (platforms or []) if p in ("x", "xiaohongshu", "douyin")]
+        if valid_plats:
+            placeholders = ",".join("?" for _ in valid_plats)
+            row = conn.execute(
+                f"""
+                SELECT id FROM publish_jobs
+                WHERE mode = 'edge_worker' AND status = 'queued' AND platform IN ({placeholders})
+                ORDER BY created_at ASC, rowid ASC
+                LIMIT 1
+                """,
+                valid_plats,
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT id FROM publish_jobs
+                WHERE mode = 'edge_worker' AND status = 'queued'
+                ORDER BY created_at ASC, rowid ASC
+                LIMIT 1
+                """
+            ).fetchone()
+        if not row:
+            conn.commit()
+            return None
+        job_id = row["id"]
+        conn.execute(
+            """
+            UPDATE publish_jobs
+            SET status = 'preparing', worker_id = ?, attempt_count = attempt_count + 1, updated_at = ?
+            WHERE id = ? AND status = 'queued'
+            """,
+            (worker_id[:80], now, job_id),
+        )
+        conn.commit()
+        claimed = conn.execute("SELECT * FROM publish_jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row_to_publish_job(claimed) if claimed else None
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

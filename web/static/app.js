@@ -18,6 +18,7 @@ const state = {
   workspaceSummary: null,
   studioDirty: { x: false, xiaohongshu: false, douyin: false },
   browserStatus: null,
+  publishStatus: null,
   templates: null,
   presets: [],
   calendar: null,
@@ -200,21 +201,252 @@ document.getElementById("sidebar-nav").addEventListener("click", (e) => {
   if (btn) switchView(btn.dataset.view);
 });
 
+const DRAFT_AUTOSAVE_DEBOUNCE_MS = 600;
+const draftAutosaveTimers = { x: null, xiaohongshu: null, douyin: null };
+const RECOVERY_BANNER_IDS = {
+  x: "x-recovery-banner",
+  xiaohongshu: "xhs-recovery-banner",
+  douyin: "dy-recovery-banner",
+};
+
+function isDemoMode() {
+  return Boolean(state.setupStatus?.demo_mode || state.overview?.demo_mode);
+}
+function activeWorkspaceSlug() {
+  return state.workspaces?.active || state.workspaceSummary?.active || "default";
+}
+function getDraftStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+function draftRecoveryEpisodeKey(platform, epId = null) {
+  return platform === "douyin" ? String(epId ?? state.selectedEp ?? "").trim() : "current";
+}
+function readStudioEditorState(platform) {
+  if (!window.SOADraftRecovery) return null;
+  if (platform === "x") {
+    return window.SOADraftRecovery.normalizeEditorState("x", {
+      main_post: document.getElementById("x-edit-main")?.value || "",
+      card_headline: document.getElementById("x-edit-headline")?.value || "",
+      card_style: document.getElementById("x-edit-style")?.value || "terminal_dark",
+      desk_note: document.getElementById("x-edit-note")?.value || "",
+      card_metrics_raw: document.getElementById("x-edit-metrics")?.value || "[]",
+    });
+  }
+  if (platform === "xiaohongshu") {
+    return window.SOADraftRecovery.normalizeEditorState("xiaohongshu", {
+      format_id: document.getElementById("xhs-edit-format")?.value || "life_comic",
+      title: document.getElementById("xhs-edit-title")?.value || "",
+      body: document.getElementById("xhs-edit-body")?.value || "",
+      hashtags: document.getElementById("xhs-edit-tags")?.value || "",
+      slides: document.getElementById("xhs-edit-slides")?.value || "",
+    });
+  }
+  if (platform === "douyin") {
+    const beats = [...document.querySelectorAll("#dy-beats-list .beat-item")].map((el) => ({
+      layout: el.querySelector(".dy-beat-layout")?.value || "cards",
+      headline: el.querySelector(".dy-beat-headline")?.value || "",
+      narration: el.querySelector(".dy-beat-narration")?.value || "",
+    }));
+    return window.SOADraftRecovery.normalizeEditorState("douyin", {
+      title: document.getElementById("dy-edit-title")?.value || "",
+      cover_line1: document.getElementById("dy-edit-cover1")?.value || "",
+      cover_line2: document.getElementById("dy-edit-cover2")?.value || "",
+      voice: document.getElementById("dy-edit-voice")?.value || "zh-CN-XiaoxiaoNeural",
+      rate: document.getElementById("dy-edit-rate")?.value || "+28%",
+      theme: document.getElementById("dy-edit-theme")?.value || "dark",
+      compare_enabled: Boolean(document.getElementById("dy-compare-enabled")?.checked),
+      compare: {
+        before_label: document.getElementById("dy-cmp-before-lbl")?.value || "",
+        before_value: document.getElementById("dy-cmp-before-val")?.value || "",
+        after_label: document.getElementById("dy-cmp-after-lbl")?.value || "",
+        after_value: document.getElementById("dy-cmp-after-val")?.value || "",
+      },
+      beats,
+    });
+  }
+  return null;
+}
+function getServerStudioState(platform, epId = null) {
+  if (!window.SOADraftRecovery || !state.drafts) return null;
+  if (platform === "x") {
+    return window.SOADraftRecovery.serverDraftToEditorState("x", state.drafts.x?.draft || {});
+  }
+  if (platform === "xiaohongshu") {
+    return window.SOADraftRecovery.serverDraftToEditorState("xiaohongshu", state.drafts.xiaohongshu?.draft || {});
+  }
+  if (platform === "douyin") {
+    const targetEp = epId ?? state.selectedEp;
+    const ep = (state.drafts.douyin?.episodes || []).find((e) => e.id === targetEp);
+    return ep ? window.SOADraftRecovery.serverDraftToEditorState("douyin", ep) : null;
+  }
+  return null;
+}
+function applyStudioEditorState(platform, data) {
+  if (!data) return;
+  if (platform === "x") {
+    document.getElementById("x-edit-main").value = data.main_post || "";
+    document.getElementById("x-edit-headline").value = data.card_headline || "";
+    document.getElementById("x-edit-style").value = data.card_style || "terminal_dark";
+    document.getElementById("x-edit-note").value = data.desk_note || "";
+    document.getElementById("x-edit-metrics").value = data.card_metrics_raw || "[]";
+    renderSkinSwatches();
+    refreshXLivePreview(false).catch(() => {});
+  } else if (platform === "xiaohongshu") {
+    document.getElementById("xhs-edit-format").value = data.format_id || "life_comic";
+    document.getElementById("xhs-edit-title").value = data.title || "";
+    document.getElementById("xhs-edit-body").value = data.body || "";
+    document.getElementById("xhs-edit-tags").value = data.hashtags || "";
+    document.getElementById("xhs-edit-slides").value = data.slides || "";
+    updateXhsTitleCounter();
+    renderSkinSwatches();
+    refreshXhsLivePreview(false).catch(() => {});
+  } else if (platform === "douyin") {
+    document.getElementById("dy-edit-title").value = data.title || "";
+    document.getElementById("dy-edit-cover1").value = data.cover_line1 || "";
+    document.getElementById("dy-edit-cover2").value = data.cover_line2 || "";
+    document.getElementById("dy-edit-voice").value = data.voice || "zh-CN-XiaoxiaoNeural";
+    document.getElementById("dy-edit-rate").value = data.rate || "+28%";
+    document.getElementById("dy-edit-theme").value = data.theme || "dark";
+    document.getElementById("dy-compare-enabled").checked = Boolean(data.compare_enabled);
+    document.getElementById("dy-cmp-before-lbl").value = data.compare?.before_label || "";
+    document.getElementById("dy-cmp-before-val").value = data.compare?.before_value || "";
+    document.getElementById("dy-cmp-after-lbl").value = data.compare?.after_label || "";
+    document.getElementById("dy-cmp-after-val").value = data.compare?.after_value || "";
+    toggleCompareFields();
+    const beats = Array.isArray(data.beats) ? data.beats : [];
+    document.getElementById("dy-beats-list").innerHTML = beats.length
+      ? beats.map((b, idx) => renderBeatItemHtml(b, idx)).join("")
+      : `<div class="empty-state">无分镜数据</div>`;
+    updateDouyinDurationEstimate();
+  }
+}
+function formatRecoveryTime(iso) {
+  if (!iso) return "刚刚";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return String(iso).replace("T", " ").slice(5, 16);
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  const hh = String(dt.getHours()).padStart(2, "0");
+  const mi = String(dt.getMinutes()).padStart(2, "0");
+  return `${mm}-${dd} ${hh}:${mi}`;
+}
+function hideRecoveryBanner(platform) {
+  const el = document.getElementById(RECOVERY_BANNER_IDS[platform]);
+  if (el) {
+    el.classList.add("hidden");
+    el.innerHTML = "";
+  }
+}
+function refreshRecoveryBanner(platform, epId = null) {
+  if (!window.SOADraftRecovery || isDemoMode() || state.studioDirty[platform]) {
+    hideRecoveryBanner(platform);
+    return;
+  }
+  const episode = draftRecoveryEpisodeKey(platform, epId);
+  const serverState = getServerStudioState(platform, epId);
+  if (!serverState || (platform === "douyin" && !episode)) {
+    hideRecoveryBanner(platform);
+    return;
+  }
+  const snap = window.SOADraftRecovery.getPendingRecovery(getDraftStorage(), {
+    workspace: activeWorkspaceSlug(),
+    platform,
+    episode,
+    serverState,
+  });
+  if (!snap) {
+    hideRecoveryBanner(platform);
+    return;
+  }
+  const el = document.getElementById(RECOVERY_BANNER_IDS[platform]);
+  if (!el) return;
+  const targetLabel = platform === "douyin" ? `（期次 ${esc(episode)}）` : "";
+  el.innerHTML = `
+    <div class="recovery-banner-text">
+      <strong>🛟 检测到未保存的本地草稿${targetLabel}</strong>
+      <span class="text-muted">暂存于 ${esc(formatRecoveryTime(snap.saved_at))}，与当前服务端草稿存在差异。</span>
+    </div>
+    <div class="recovery-banner-actions">
+      <button type="button" class="btn btn-primary btn-recovery-restore" data-platform="${esc(platform)}" data-episode="${esc(episode)}">🔄 恢复本地草稿</button>
+      <button type="button" class="btn btn-ghost btn-recovery-discard" data-platform="${esc(platform)}" data-episode="${esc(episode)}">🗑 丢弃暂存</button>
+    </div>
+  `;
+  el.classList.remove("hidden");
+}
+function updateStudioDirtyBadge(autosaved = false) {
+  const el = document.getElementById("studio-dirty-state");
+  if (!el) return;
+  const dirty = hasStudioChanges();
+  if (!dirty) {
+    el.textContent = "已保存";
+    el.classList.remove("badge-warn");
+    el.classList.add("badge-info");
+    return;
+  }
+  el.textContent = autosaved ? "有未保存修改 · 已本地暂存" : "有未保存修改";
+  el.classList.remove("badge-info");
+  el.classList.add("badge-warn");
+}
+function clearStudioAutosave(platform, epId = null) {
+  clearTimeout(draftAutosaveTimers[platform]);
+  draftAutosaveTimers[platform] = null;
+  if (window.SOADraftRecovery && !isDemoMode()) {
+    window.SOADraftRecovery.clearSnapshot(getDraftStorage(), {
+      workspace: activeWorkspaceSlug(),
+      platform,
+      episode: draftRecoveryEpisodeKey(platform, epId),
+    });
+  }
+  hideRecoveryBanner(platform);
+}
+function flushStudioAutosave(platform) {
+  clearTimeout(draftAutosaveTimers[platform]);
+  draftAutosaveTimers[platform] = null;
+  if (!window.SOADraftRecovery || isDemoMode() || !state.studioDirty[platform]) return;
+  const episode = draftRecoveryEpisodeKey(platform);
+  if (platform === "douyin" && !episode) return;
+  const res = window.SOADraftRecovery.saveSnapshot(getDraftStorage(), {
+    workspace: activeWorkspaceSlug(),
+    platform,
+    episode,
+    data: readStudioEditorState(platform),
+    serverState: getServerStudioState(platform),
+  });
+  if (res.cleared) {
+    state.studioDirty[platform] = false;
+    updateStudioDirtyBadge(false);
+  } else if (res.saved) {
+    updateStudioDirtyBadge(true);
+  }
+}
+function scheduleStudioAutosave(platform) {
+  clearTimeout(draftAutosaveTimers[platform]);
+  if (!window.SOADraftRecovery || isDemoMode()) return;
+  hideRecoveryBanner(platform);
+  draftAutosaveTimers[platform] = setTimeout(() => flushStudioAutosave(platform), DRAFT_AUTOSAVE_DEBOUNCE_MS);
+}
+
 function hasStudioChanges() { return Object.values(state.studioDirty).some(Boolean); }
 function discardStudioChanges() {
-  for (const platform of Object.keys(state.studioDirty)) state.studioDirty[platform] = false;
-  const el = document.getElementById("studio-dirty-state");
-  if (el) { el.textContent = "已保存"; el.classList.remove("badge-warn"); el.classList.add("badge-info"); }
+  for (const platform of Object.keys(state.studioDirty)) {
+    if (state.studioDirty[platform]) clearStudioAutosave(platform);
+    state.studioDirty[platform] = false;
+  }
+  updateStudioDirtyBadge(false);
 }
 function markStudioSaved(platform) {
   state.studioDirty[platform] = false;
-  const el = document.getElementById("studio-dirty-state");
-  if (el) { el.textContent = hasStudioChanges() ? "有未保存修改" : "已保存"; el.classList.toggle("badge-warn", hasStudioChanges()); el.classList.toggle("badge-info", !hasStudioChanges()); }
+  clearStudioAutosave(platform);
+  updateStudioDirtyBadge(false);
 }
 function markStudioDirty(platform) {
   state.studioDirty[platform] = true;
-  const el = document.getElementById("studio-dirty-state");
-  if (el) { el.textContent = "有未保存修改"; el.classList.remove("badge-info"); el.classList.add("badge-warn"); }
+  updateStudioDirtyBadge(false);
+  scheduleStudioAutosave(platform);
 }
 function markStudioFieldDirty(target) {
   const pane = target.closest?.(".studio-pane");
@@ -226,8 +458,42 @@ document.addEventListener("input", (event) => markStudioFieldDirty(event.target)
 document.addEventListener("change", (event) => markStudioFieldDirty(event.target));
 document.addEventListener("click", (event) => {
   if (event.target.closest("#btn-dy-add-beat, .dy-beat-up, .dy-beat-down, .dy-beat-del")) markStudioDirty("douyin");
+  const restoreBtn = event.target.closest(".btn-recovery-restore");
+  if (restoreBtn) {
+    const platform = restoreBtn.dataset.platform;
+    const episode = restoreBtn.dataset.episode || "current";
+    const snap = window.SOADraftRecovery?.loadSnapshot(getDraftStorage(), {
+      workspace: activeWorkspaceSlug(),
+      platform,
+      episode,
+    });
+    if (!snap) {
+      hideRecoveryBanner(platform);
+      return showToast("本地暂存草稿已失效");
+    }
+    applyStudioEditorState(platform, snap.data);
+    hideRecoveryBanner(platform);
+    state.studioDirty[platform] = true;
+    updateStudioDirtyBadge(true);
+    showToast("🔄 已恢复本地暂存草稿，请确认后保存");
+    return;
+  }
+  const discardBtn = event.target.closest(".btn-recovery-discard");
+  if (discardBtn) {
+    const platform = discardBtn.dataset.platform;
+    const episode = discardBtn.dataset.episode || "current";
+    clearStudioAutosave(platform, platform === "douyin" ? episode : null);
+    showToast("🗑 已丢弃本地暂存草稿");
+  }
 });
+function flushAllPendingAutosaves() {
+  for (const platform of Object.keys(state.studioDirty)) {
+    if (state.studioDirty[platform]) flushStudioAutosave(platform);
+  }
+}
+window.addEventListener("pagehide", flushAllPendingAutosaves);
 window.addEventListener("beforeunload", (event) => {
+  flushAllPendingAutosaves();
   if (hasStudioChanges()) { event.preventDefault(); event.returnValue = ""; }
 });
 document.addEventListener("keydown", (event) => {
@@ -462,6 +728,7 @@ function renderDrafts() {
     document.getElementById("x-edit-style").value = xd.card_style || "terminal_dark";
     document.getElementById("x-edit-note").value = xd.desk_note || xd.cn_note || "";
     document.getElementById("x-edit-metrics").value = JSON.stringify(xd.card_metrics || [], null, 2);
+    refreshRecoveryBanner("x");
   }
   renderSkinSwatches();
   renderDraftHistorySelect("x-history-select", d.x.history || []);
@@ -487,6 +754,7 @@ function renderDrafts() {
     document.getElementById("xhs-edit-body").value = xhsD.body || "";
     document.getElementById("xhs-edit-tags").value = (xhsD.hashtags || []).join(" ");
     document.getElementById("xhs-edit-slides").value = (xhsD.slides || []).join("\n");
+    refreshRecoveryBanner("xiaohongshu");
   }
   updateXhsTitleCounter();
   renderDraftHistorySelect("xhs-history-select", d.xiaohongshu.history || []);
@@ -567,6 +835,7 @@ function clearDouyinEpisodeView() {
   toggleCompareFields();
   document.getElementById("dy-beats-list").innerHTML = `<div class="empty-state">当前工作区暂无抖音脚本，点击上方「＋ 新建一期」创建</div>`;
   updateDouyinDurationEstimate();
+  hideRecoveryBanner("douyin");
 }
 
 function updateXhsTitleCounter() {
@@ -672,6 +941,7 @@ function renderDouyinEpisode(epId) {
 
   document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b, idx) => renderBeatItemHtml(b, idx)).join("") || `<div class="empty-state">无分镜数据</div>`;
   updateDouyinDurationEstimate();
+  refreshRecoveryBanner("douyin", epId);
 }
 
 document.getElementById("dy-beats-list").addEventListener("input", (e) => {
@@ -853,8 +1123,8 @@ document.getElementById("btn-x-save").addEventListener("click", async () => {
     const draft = collectXDraftForm();
     await api("/api/studio/x/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) });
     state.drafts.x.draft = draft;
-    await loadAll();
     markStudioSaved("x");
+    await loadAll();
     showToast("✅ 已保存 X 草稿并同步 daily_drafts.md");
   } catch (err) {
     showToast(`⚠️ ${err.message}`);
@@ -868,6 +1138,7 @@ document.getElementById("btn-x-render").addEventListener("click", async () => {
   try {
     await api("/api/studio/x/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXDraftForm()) });
     document.getElementById("x-live-wrap").classList.add("hidden");
+    markStudioSaved("x");
     await loadAll();
     showToast("✅ 已渲染最新 1200×675@2x X 数据卡片");
   } catch (err) {
@@ -1028,6 +1299,7 @@ document.getElementById("btn-x-rollback")?.addEventListener("click", async () =>
       body: JSON.stringify({ version_id: versionId }),
     });
     document.getElementById("x-diff-panel")?.classList.add("hidden");
+    markStudioSaved("x");
     await loadAll();
     showToast(`⏪ 已回滚 X 草稿至 ${versionId}`);
   } catch (err) {
@@ -1074,8 +1346,8 @@ document.getElementById("btn-xhs-save").addEventListener("click", async () => {
     const draft = collectXhsDraftForm();
     await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) });
     state.drafts.xiaohongshu.draft = draft;
-    await loadAll();
     markStudioSaved("xiaohongshu");
+    await loadAll();
     showToast("✅ 已保存小红书图文草稿（已自动留存历史快照）");
   } catch (err) {
     showToast(`保存失败：${err.message}`);
@@ -1094,6 +1366,7 @@ document.getElementById("btn-xhs-render").addEventListener("click", async () => 
     });
     document.getElementById("xhs-live-gallery").classList.add("hidden");
     document.getElementById("xhs-gallery").classList.remove("hidden");
+    markStudioSaved("xiaohongshu");
     await loadAll();
     showToast(`✅ 已渲染 ${res.count} 张 900×1200@2x 卡片`);
   } catch (err) {
@@ -1215,6 +1488,7 @@ document.getElementById("btn-xhs-rollback")?.addEventListener("click", async () 
       body: JSON.stringify({ version_id: versionId }),
     });
     document.getElementById("xhs-diff-panel")?.classList.add("hidden");
+    markStudioSaved("xiaohongshu");
     await loadAll();
     showToast(`⏪ 已回滚小红书草稿至 ${versionId}`);
   } catch (err) {
@@ -1239,6 +1513,7 @@ document.addEventListener("click", async (e) => {
       body: JSON.stringify({ version_id: vid }),
     });
     rbBtn.closest(".diff-panel")?.classList.add("hidden");
+    markStudioSaved(plat);
     await loadAll();
     showToast(`⏪ 已回滚 ${plat} 草稿至 ${vid}`);
   } catch (err) {
@@ -1268,8 +1543,8 @@ document.getElementById("btn-dy-save").addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(collectDouyinForm()),
     });
-    await loadAll();
     markStudioSaved("douyin");
+    await loadAll();
     showToast(`✅ 已保存 ${state.selectedEp} 脚本`);
   } catch (err) {
     showToast(`保存失败：${err.message}`);
@@ -2655,6 +2930,7 @@ document.getElementById("btn-ws-delete").addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug: active }),
     });
+    window.SOADraftRecovery?.purgeWorkspaceSnapshots(getDraftStorage(), active);
     discardStudioChanges();
     state.selectedEp = null;
     state.currentTask = null;
@@ -2870,6 +3146,7 @@ document.getElementById("btn-x-preset-apply")?.addEventListener("click", () => {
   if (!hit) return showToast("请先选择一个有效预设");
   if (hit.config?.card_style) document.getElementById("x-edit-style").value = hit.config.card_style;
   if (hit.config?.desk_note) document.getElementById("x-edit-note").value = hit.config.desk_note;
+  markStudioDirty("x");
   renderSkinSwatches();
   refreshXLivePreview(false).catch(() => {});
   showToast(`✅ 已套用 X 预设：${name}`);
@@ -2923,6 +3200,7 @@ document.getElementById("btn-xhs-preset-apply")?.addEventListener("click", () =>
   if (!hit) return showToast("请先选择一个有效预设");
   if (hit.config?.format_id) document.getElementById("xhs-edit-format").value = hit.config.format_id;
   if (hit.config?.hashtags) document.getElementById("xhs-edit-tags").value = hit.config.hashtags;
+  markStudioDirty("xiaohongshu");
   renderSkinSwatches();
   refreshXhsLivePreview(false).catch(() => {});
   showToast(`✅ 已套用小红书预设：${name}`);
@@ -2949,7 +3227,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -2963,6 +3241,7 @@ async function loadAll() {
     api("/api/workspaces"),
     api("/api/workspaces/summary").catch(() => ({ workspaces: [] })),
     api("/api/browser/status").catch(() => ({ available: false, active: false })),
+    api("/api/publish/status").catch(() => ({ jobs: [], counts: {} })),
     api("/api/templates"),
     api("/api/presets"),
   ]);
@@ -2981,12 +3260,14 @@ async function loadAll() {
   state.workspaces = wsData;
   state.workspaceSummary = wsSummary;
   state.browserStatus = browserStatus;
+  state.publishStatus = publishStatus;
   state.templates = tplData;
   state.presets = presetsData.presets || [];
 
   renderWorkspaces();
   renderWorkspaceSummary();
   renderBrowserStatus();
+  renderPublishStatus();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();
@@ -3025,3 +3306,218 @@ document.getElementById("demo-profile-select")?.addEventListener("change", async
 
 initTheme();
 loadAll().catch((err) => showToast(`加载失败：${err.message}`));
+
+// Server Publishing Queue & Channel Config
+function renderPublishStatus() {
+  const ps = state.publishStatus || {};
+  const xApi = ps.x_api_v2 || {};
+  const counts = ps.counts || {};
+  const jobs = ps.jobs || [];
+
+  const qBadge = document.getElementById("pub-queue-badge");
+  if (qBadge) {
+    const pending = Number(counts.queued || 0) + Number(counts.awaiting_confirm || 0);
+    qBadge.textContent = `${pending} 待处理 · ${Number(counts.published || 0)} 已发`;
+    qBadge.className = `badge ${pending > 0 ? "badge-warn" : "badge-info"}`;
+  }
+
+  const xBadge = document.getElementById("pub-x-badge");
+  const xNote = document.getElementById("pub-x-masked-note");
+  const xClear = document.getElementById("btn-pub-x-clear");
+  if (xBadge) {
+    xBadge.textContent = xApi.configured ? `X API v2 已就绪 (${xApi.source || "local"})` : "未配置 X API";
+    xBadge.className = `badge ${xApi.configured ? "badge-ok" : "badge-warn"}`;
+  }
+  if (xNote) {
+    xNote.textContent = xApi.configured
+      ? `API Key: ${xApi.api_key_masked || "-"} · Access Token: ${xApi.access_token_masked || "-"} · 浏览器交接目录: ${ps.browser_handoff?.container_mount_root || "/home/seluser/handoff"}`
+      : `浏览器交接目录: ${ps.browser_handoff?.container_mount_root || "/home/seluser/handoff"} · Edge Worker Token: ${ps.edge_worker?.token_required ? "已启用" : "未设置（仅限内网）"}`;
+  }
+  if (xClear) xClear.classList.toggle("hidden", !xApi.configured || xApi.source === "env" || xApi.source === "demo");
+
+  const tbody = document.getElementById("publish-jobs-body");
+  if (!tbody) return;
+  if (!jobs.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">暂无发布队列任务，可在上方任意工坊点击「🚀 入发布队列」</td></tr>`;
+    return;
+  }
+  const statusBadgeMap = {
+    queued: "badge-info",
+    preparing: "badge-warn",
+    awaiting_confirm: "badge-warn",
+    published: "badge-ok",
+    failed: "badge-err",
+    cancelled: "",
+  };
+  const modeLabelMap = {
+    x_api_v2: "X API v2",
+    browser_handoff: "浏览器交接",
+    edge_worker: "Edge Worker",
+  };
+  tbody.innerHTML = jobs
+    .map((j) => {
+      const stCls = statusBadgeMap[j.status] || "";
+      const detail = j.external_url
+        ? `<a href="${esc(j.external_url)}" target="_blank" rel="noopener noreferrer">${esc(j.external_url)}</a>`
+        : j.handoff_dir
+          ? `<code title="${esc(j.handoff_dir)}">${esc(j.handoff_dir)}</code>`
+          : j.error_message
+            ? `<span class="text-muted">${esc(j.error_message)}</span>`
+            : `<span class="text-muted">${esc((j.created_at || "").replace("T", " ").slice(5, 16))}</span>`;
+      const canExec = j.status === "queued" || j.status === "failed";
+      const canConfirm = j.status === "awaiting_confirm" || j.status === "preparing" || j.status === "queued";
+      const canCancel = j.status !== "published" && j.status !== "cancelled";
+      return `
+        <tr>
+          <td><strong>${esc((j.title || j.id).slice(0, 44))}</strong><div class="text-muted"><code>${esc(j.id)}</code></div></td>
+          <td><span class="badge">${esc(j.platform)}</span> <span class="text-muted">${esc(modeLabelMap[j.mode] || j.mode)}</span></td>
+          <td><span class="badge ${stCls}">${esc(j.status)}</span></td>
+          <td>${detail}</td>
+          <td>
+            <div class="btn-row">
+              ${canExec ? `<button type="button" class="btn btn-ghost btn-pub-dryrun" data-job-id="${esc(j.id)}">🧪 演练</button>` : ""}
+              ${canExec ? `<button type="button" class="btn btn-secondary btn-pub-exec" data-job-id="${esc(j.id)}">▶ 执行</button>` : ""}
+              ${canConfirm ? `<button type="button" class="btn btn-primary btn-pub-confirm" data-job-id="${esc(j.id)}">✅ 确认已发</button>` : ""}
+              ${canCancel ? `<button type="button" class="btn btn-ghost btn-pub-cancel" data-job-id="${esc(j.id)}">✕</button>` : ""}
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function enqueueStudioPublish(platform) {
+  if (state.studioDirty[platform]) {
+    showToast("请先保存当前工坊草稿，再加入发布队列");
+    return;
+  }
+  const selMode = document.getElementById("pub-mode-select")?.value || "auto";
+  const mode = selMode === "auto" ? (platform === "x" ? "x_api_v2" : "browser_handoff") : selMode;
+  try {
+    const res = await api("/api/publish/enqueue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform,
+        mode,
+        episode_id: platform === "douyin" ? state.selectedEp : undefined,
+        execute_now: mode === "browser_handoff",
+      }),
+    });
+    state.publishStatus = await api("/api/publish/status");
+    renderPublishStatus();
+    if (mode === "browser_handoff" && res.handoff_dir) {
+      showToast(`✅ 已打包素材到 ${res.handoff_dir}，可在「服务器浏览器」确认发布`);
+    } else {
+      showToast(`✅ 已加入发布队列 (${res.job?.id || platform})`);
+    }
+  } catch (err) {
+    showToast(`入队失败：${err.message}`);
+  }
+}
+
+document.getElementById("btn-x-enqueue")?.addEventListener("click", () => enqueueStudioPublish("x"));
+document.getElementById("btn-xhs-enqueue")?.addEventListener("click", () => enqueueStudioPublish("xiaohongshu"));
+document.getElementById("btn-dy-enqueue")?.addEventListener("click", () => enqueueStudioPublish("douyin"));
+
+document.getElementById("btn-pub-refresh")?.addEventListener("click", async () => {
+  try {
+    state.publishStatus = await api("/api/publish/status");
+    renderPublishStatus();
+    showToast("已刷新发布队列");
+  } catch (err) {
+    showToast(`刷新失败：${err.message}`);
+  }
+});
+
+document.getElementById("publish-jobs-body")?.addEventListener("click", async (e) => {
+  const dryBtn = e.target.closest(".btn-pub-dryrun");
+  const execBtn = e.target.closest(".btn-pub-exec");
+  const confirmBtn = e.target.closest(".btn-pub-confirm");
+  const cancelBtn = e.target.closest(".btn-pub-cancel");
+  const btn = dryBtn || execBtn || confirmBtn || cancelBtn;
+  if (!btn) return;
+  const jobId = btn.dataset.jobId;
+  try {
+    if (dryBtn || execBtn) {
+      const dryRun = Boolean(dryBtn);
+      const res = await api("/api/publish/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId, dry_run: dryRun }),
+      });
+      state.publishStatus = await api("/api/publish/status");
+      renderPublishStatus();
+      if (dryRun) {
+        showToast(res.ok ? `🧪 演练通过（合规无误，通道配置：${res.configured === false ? "未填密钥" : "就绪"}）` : `⚠️ ${res.error || "演练失败"}`);
+      } else {
+        await loadAll();
+        showToast(res.external_url ? `✅ 已发布：${res.external_url}` : res.handoff_dir ? `✅ 素材已交接至 ${res.handoff_dir}` : "✅ 发布任务已执行");
+      }
+    } else if (confirmBtn) {
+      const extUrl = window.prompt("可选：粘贴已发布的帖子链接（留空直接入库）：", "") ?? null;
+      if (extUrl === null) return;
+      await api("/api/publish/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId, external_url: extUrl.trim() }),
+      });
+      await loadAll();
+      showToast("✅ 已确认发布并同步写入归因库");
+    } else if (cancelBtn) {
+      await api("/api/publish/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+      state.publishStatus = await api("/api/publish/status");
+      renderPublishStatus();
+      showToast("已取消该发布任务");
+    }
+  } catch (err) {
+    state.publishStatus = await api("/api/publish/status").catch(() => state.publishStatus);
+    renderPublishStatus();
+    showToast(`操作失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-pub-x-save")?.addEventListener("click", async () => {
+  try {
+    const res = await api("/api/publish/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_key: document.getElementById("pub-x-api-key")?.value || "",
+        api_secret: document.getElementById("pub-x-api-secret")?.value || "",
+        access_token: document.getElementById("pub-x-access-token")?.value || "",
+        access_token_secret: document.getElementById("pub-x-access-secret")?.value || "",
+      }),
+    });
+    ["pub-x-api-key", "pub-x-api-secret", "pub-x-access-token", "pub-x-access-secret"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    state.publishStatus = res;
+    renderPublishStatus();
+    showToast("✅ 已安全保存 X API v2 发布凭据");
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-pub-x-clear")?.addEventListener("click", async () => {
+  if (!window.confirm("确定清除当前工作区保存的 X API v2 发布凭据吗？")) return;
+  try {
+    const res = await api("/api/publish/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clear_x_api: true }),
+    });
+    state.publishStatus = res;
+    renderPublishStatus();
+    showToast("🧹 已清除 X API v2 凭据");
+  } catch (err) {
+    showToast(`清除失败：${err.message}`);
+  }
+});
