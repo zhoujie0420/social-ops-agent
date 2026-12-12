@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.9.0] - 2026-12-12
+- **Studio Keyboard Save & Unsaved-Changes Guard**: Added Cmd/Ctrl+S for the active X, Xiaohongshu, or Douyin studio; dirty-state badges and prompts when switching studios, leaving the studio, changing workspaces, or closing the page.
+- **Multi-Brand Workspace Summary**: Added `/api/workspaces/summary` and an overview table with per-workspace content, scheduled, and published item counts.
+
 ## [1.8.0] - 2026-12-12
 - **Calendar Click-to-Schedule & Inline Quick-Edit / Reschedule**: Added `state_db.update_content_item()` and `POST /api/calendar/update` allowing operators to click any calendar cell to schedule on that date, or click any chip / `✏️` action to reschedule dates, edit titles/formats/statuses, and manually log `views`/`likes`/`comments`/`saves` metrics.
 - **Per-Channel Webhook Health Probe & Latency Timing**: Added `channel` targeting and `latency_ms` timing to `notifier.send_notification()` + `POST /api/notify/test-channel` (including read-only Demo simulation), plus `⚡ 单测连通` buttons on each channel card in Settings.

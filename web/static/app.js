@@ -15,6 +15,8 @@ const state = {
   notifyStatus: null,
   setupStatus: null,
   workspaces: null,
+  workspaceSummary: null,
+  studioDirty: { x: false, xiaohongshu: false, douyin: false },
   templates: null,
   presets: [],
   calendar: null,
@@ -111,6 +113,7 @@ document.getElementById("btn-theme").addEventListener("click", () => {
 
 // Navigation
 function switchView(view) {
+  if (view !== state.view && state.view === "studio" && hasStudioChanges() && !window.confirm("工坊有尚未保存的修改，仍要离开吗？")) return false;
   state.view = view;
   document.getElementById("view-title").textContent = VIEW_TITLES[view] || view;
   document.querySelectorAll(".view-panel").forEach((el) => {
@@ -119,11 +122,39 @@ function switchView(view) {
   document.querySelectorAll("#sidebar-nav .nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === view);
   });
+  return true;
 }
 
 document.getElementById("sidebar-nav").addEventListener("click", (e) => {
   const btn = e.target.closest(".nav-item");
   if (btn) switchView(btn.dataset.view);
+});
+
+function hasStudioChanges() { return Object.values(state.studioDirty).some(Boolean); }
+function markStudioSaved(platform) {
+  state.studioDirty[platform] = false;
+  const el = document.getElementById("studio-dirty-state");
+  if (el) { el.textContent = hasStudioChanges() ? "有未保存修改" : "已保存"; el.classList.toggle("badge-warn", hasStudioChanges()); el.classList.toggle("badge-info", !hasStudioChanges()); }
+}
+function markStudioDirty(platform) {
+  state.studioDirty[platform] = true;
+  const el = document.getElementById("studio-dirty-state");
+  if (el) { el.textContent = "有未保存修改"; el.classList.remove("badge-info"); el.classList.add("badge-warn"); }
+}
+document.querySelectorAll(".studio-pane input, .studio-pane textarea, .studio-pane select").forEach((field) => {
+  const pane = field.closest(".studio-pane");
+  const platform = pane?.id === "studio-x" ? "x" : pane?.id === "studio-xiaohongshu" ? "xiaohongshu" : "douyin";
+  field.addEventListener("input", () => markStudioDirty(platform));
+  field.addEventListener("change", () => markStudioDirty(platform));
+});
+window.addEventListener("beforeunload", (event) => {
+  if (hasStudioChanges()) { event.preventDefault(); event.returnValue = ""; }
+});
+document.addEventListener("keydown", (event) => {
+  if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s" || state.view !== "studio") return;
+  event.preventDefault();
+  const id = { x: "btn-x-save", xiaohongshu: "btn-xhs-save", douyin: "btn-dy-save" }[state.studio];
+  document.getElementById(id)?.click();
 });
 
 // Render Overview
@@ -327,6 +358,7 @@ document.getElementById("attr-filter-pills").addEventListener("click", (e) => {
 document.getElementById("studio-tabs").addEventListener("click", (e) => {
   const tab = e.target.closest(".subtab");
   if (!tab) return;
+  if (tab.dataset.studio !== state.studio && state.studioDirty[state.studio] && !window.confirm("当前工坊有未保存修改，仍要切换吗？")) return;
   state.studio = tab.dataset.studio;
   document.querySelectorAll("#studio-tabs .subtab").forEach((t) => t.classList.toggle("active", t === tab));
   document.querySelectorAll(".studio-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `studio-${state.studio}`));
@@ -731,6 +763,7 @@ document.getElementById("btn-x-save").addEventListener("click", async () => {
   try {
     await api("/api/studio/x/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXDraftForm()) });
     await loadAll();
+    markStudioSaved("x");
     showToast("✅ 已保存 X 草稿并同步 daily_drafts.md");
   } catch (err) {
     showToast(`⚠️ ${err.message}`);
@@ -948,6 +981,7 @@ document.getElementById("btn-xhs-save").addEventListener("click", async () => {
   try {
     await api("/api/studio/xiaohongshu/draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collectXhsDraftForm()) });
     await loadAll();
+    markStudioSaved("xiaohongshu");
     showToast("✅ 已保存小红书图文草稿（已自动留存历史快照）");
   } catch (err) {
     showToast(`保存失败：${err.message}`);
@@ -1138,6 +1172,7 @@ document.getElementById("btn-dy-save").addEventListener("click", async () => {
       body: JSON.stringify(collectDouyinForm()),
     });
     await loadAll();
+    markStudioSaved("douyin");
     showToast(`✅ 已保存 ${state.selectedEp} 脚本`);
   } catch (err) {
     showToast(`保存失败：${err.message}`);
@@ -2502,6 +2537,13 @@ function renderWorkspaces() {
   if (expBtn) expBtn.href = `/api/workspaces/export?slug=${encodeURIComponent(ws.active || "default")}`;
 }
 
+function renderWorkspaceSummary() {
+  const box = document.getElementById("workspace-summary");
+  const rows = state.workspaceSummary?.workspaces || [];
+  if (!box) return;
+  box.innerHTML = rows.length ? `<table><thead><tr><th>品牌工作区</th><th>内容总数</th><th>待排期</th><th>已发布</th><th>状态</th></tr></thead><tbody>${rows.map((w) => `<tr><td><strong>${esc(w.name || w.slug)}</strong><div class="text-muted">${esc(w.slug)}</div></td><td>${Number(w.content_count || 0)}</td><td>${Number(w.scheduled_count || 0)}</td><td>${Number(w.published_count || 0)}</td><td>${w.slug === state.workspaceSummary?.active ? '<span class="badge badge-ok">当前</span>' : '<span class="text-muted">独立工作区</span>'}</td></tr>`).join("")}</tbody></table>` : '<div class="empty-state">暂无工作区数据</div>';
+}
+
 document.getElementById("btn-ws-delete").addEventListener("click", async () => {
   const active = state.workspaces?.active || "default";
   if (active === "default") return;
@@ -2569,6 +2611,7 @@ document.getElementById("xhs-edit-format").addEventListener("change", () => {
 
 document.getElementById("ws-select").addEventListener("change", async (e) => {
   const slug = e.target.value;
+  if (hasStudioChanges() && !window.confirm("工坊有尚未保存的修改，切换工作区会丢弃这些修改。继续切换吗？")) { renderWorkspaces(); return; }
   try {
     await api("/api/workspaces/switch", {
       method: "POST",
@@ -2799,7 +2842,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -2811,6 +2854,7 @@ async function loadAll() {
     api("/api/tasks"),
     api(`/api/calendar?${calQs.toString()}`),
     api("/api/workspaces"),
+    api("/api/workspaces/summary").catch(() => ({ workspaces: [] })),
     api("/api/templates"),
     api("/api/presets"),
   ]);
@@ -2827,10 +2871,12 @@ async function loadAll() {
   state.tasks = tasksData.tasks || [];
   state.calendar = calData;
   state.workspaces = wsData;
+  state.workspaceSummary = wsSummary;
   state.templates = tplData;
   state.presets = presetsData.presets || [];
 
   renderWorkspaces();
+  renderWorkspaceSummary();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();

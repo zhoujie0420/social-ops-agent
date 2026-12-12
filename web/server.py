@@ -773,6 +773,29 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"presets": workspaces.list_presets()})
         elif path == "/api/workspaces":
             self._send_json(200, _demo_workspaces_payload() if FORCE_DEMO_MODE else workspaces.list_workspaces())
+        elif path == "/api/workspaces/summary":
+            if FORCE_DEMO_MODE:
+                ws = _demo_workspaces_payload()
+                self._send_json(200, {"active": ws.get("active"), "workspaces": [
+                    {**w, "content_count": 0, "scheduled_count": 0, "published_count": 0}
+                    for w in ws.get("workspaces", [])
+                ]})
+            else:
+                reg = workspaces.list_workspaces()
+                summaries = []
+                for entry in reg.get("workspaces", []):
+                    slug = str(entry.get("slug") or "default")
+                    db_path = workspaces.get_workspace_paths(slug)[0] / "state.db"
+                    counts = {"content_count": 0, "scheduled_count": 0, "published_count": 0}
+                    if db_path.is_file():
+                        try:
+                            with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2) as conn:
+                                row = conn.execute("SELECT COUNT(*), SUM(CASE WHEN lower(status)='scheduled' THEN 1 ELSE 0 END), SUM(CASE WHEN lower(status)='published' THEN 1 ELSE 0 END) FROM content_items").fetchone()
+                                counts = {"content_count": row[0] or 0, "scheduled_count": row[1] or 0, "published_count": row[2] or 0}
+                        except sqlite3.Error:
+                            pass
+                    summaries.append({**entry, **counts})
+                self._send_json(200, {"active": reg.get("active"), "workspaces": summaries})
         elif path == "/api/workspaces/export":
             if FORCE_DEMO_MODE:
                 buf = io.BytesIO()

@@ -91,6 +91,11 @@
         <section id="view-overview" class="view-panel">
           <div class="kpi-grid" id="kpi-grid"></div>
 
+          <section class="card" id="workspace-summary-card" style="margin-bottom:18px;">
+            <div class="card-head"><div><h2 class="card-title">多品牌工作区汇总</h2><p class="card-sub">各品牌独立运行数据概览</p></div></div>
+            <div id="workspace-summary" class="table-wrap"></div>
+          </section>
+
           <section class="card" style="margin-bottom: 18px;">
             <div class="card-header">
               <h2>14 天互动趋势</h2>
@@ -322,6 +327,7 @@
               <span class="wf-arrow">→</span>
               <span class="wf-step">⑤ 标记已发布入库</span>
             </div>
+            <span id="studio-dirty-state" class="badge badge-info" aria-live="polite">已保存</span>
           </div>
 
           <!-- X Studio -->
