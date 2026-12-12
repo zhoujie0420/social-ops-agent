@@ -52,6 +52,9 @@
         <button class="nav-item" data-view="studio">
           <span class="nav-dot"></span>视觉审阅工坊
         </button>
+        <button class="nav-item" data-view="browser">
+          <span class="nav-dot"></span>服务器浏览器
+        </button>
         <button class="nav-item" data-view="calendar">
           <span class="nav-dot"></span>排期与周报
         </button>
@@ -600,6 +603,25 @@
               </div>
             </div>
           </div>
+        </section>
+
+        <section id="view-browser" class="view-panel hidden">
+          <section class="card">
+            <div class="card-head">
+              <div><h2 class="card-title">服务器浏览器 <span id="browser-state-badge" class="badge badge-warn">未启动</span></h2>
+                <p class="card-sub" id="browser-state-note">按需启动隔离的 Chromium 会话；浏览器画面由当前服务器提供。</p></div>
+              <div class="btn-row">
+                <button id="btn-browser-refresh" class="btn btn-ghost" type="button">↻ 检查服务</button>
+                <button id="btn-browser-start" class="btn btn-primary" type="button">🌐 启动浏览器</button>
+                <button id="btn-browser-stop" class="btn btn-ghost hidden" type="button">⏹ 结束会话</button>
+              </div>
+            </div>
+            <div id="browser-unavailable-note" class="banner banner-info hidden"></div>
+            <div class="browser-frame-wrap" id="browser-frame-wrap">
+              <iframe id="browser-frame" title="服务器 Chromium 浏览器" src="about:blank" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
+            </div>
+            <p class="card-sub">登录凭据只输入到远端浏览器。会话配置按当前工作区隔离并保存在服务器；结束会话不会清除登录状态。</p>
+          </section>
         </section>
 
         <!-- VIEW: CALENDAR & REPORT EXPORT -->

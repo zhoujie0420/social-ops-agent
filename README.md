@@ -119,6 +119,8 @@ docker compose up -d
 # Set SOCIAL_OPS_DEMO=1 in docker-compose.yml when exposing a read-only demo to clients.
 ```
 
+Optional server-side browser prototype (headed Chromium + password-protected noVNC viewer, accessed inside the workbench): see [docs/REMOTE_BROWSER.md](docs/REMOTE_BROWSER.md). It requires a strong `SOA_BROWSER_VNC_PASSWORD` and is started with the optional browser Compose overlay.
+
 ### Option C: Optional Douyin Video Toolchain Setup (Edge-TTS + Remotion)
 ```bash
 python3 -m venv runtime/douyin/.venv

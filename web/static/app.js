@@ -17,6 +17,7 @@ const state = {
   workspaces: null,
   workspaceSummary: null,
   studioDirty: { x: false, xiaohongshu: false, douyin: false },
+  browserStatus: null,
   templates: null,
   presets: [],
   calendar: null,
@@ -31,6 +32,7 @@ const VIEW_TITLES = {
   overview: "总览看板",
   creator: "创作台",
   studio: "视觉审阅工坊",
+  browser: "服务器浏览器",
   calendar: "排期与周报",
   settings: "配置与风控",
 };
@@ -109,6 +111,74 @@ document.getElementById("btn-theme").addEventListener("click", () => {
   const next = cur === "dark" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", next);
   localStorage.setItem("soa_theme", next);
+});
+
+function renderBrowserStatus() {
+  const status = state.browserStatus || {};
+  const badge = document.getElementById("browser-state-badge");
+  const note = document.getElementById("browser-state-note");
+  const unavailable = document.getElementById("browser-unavailable-note");
+  const frameWrap = document.getElementById("browser-frame-wrap");
+  const start = document.getElementById("btn-browser-start");
+  const stop = document.getElementById("btn-browser-stop");
+  if (!badge) return;
+  badge.textContent = status.active ? "运行中" : status.available ? "已停止" : "未连接";
+  badge.classList.toggle("badge-ok", Boolean(status.active));
+  badge.classList.toggle("badge-warn", !status.active);
+  start.disabled = !status.available || Boolean(state.setupStatus?.demo_mode);
+  stop.classList.toggle("hidden", !status.active);
+  frameWrap.classList.toggle("hidden", !status.active);
+  if (status.active) {
+    note.textContent = `浏览器会话已连接 · 工作区：${status.workspace || "default"}`;
+    unavailable.classList.add("hidden");
+    const frame = document.getElementById("browser-frame");
+    if (frame.src === "about:blank") frame.src = "/browser/?autoconnect=1&resize=scale";
+  } else {
+    note.textContent = "按需启动隔离的 Chromium 会话；浏览器画面由当前服务器提供。";
+    const frame = document.getElementById("browser-frame");
+    if (frame.src !== "about:blank") frame.src = "about:blank";
+    if (!status.available) {
+      unavailable.textContent = state.setupStatus?.demo_mode
+        ? "DEMO 模式已禁用远程浏览器。"
+        : "浏览器服务未连接。使用 docker-compose.browser.yml 启动可视化浏览器服务。";
+      unavailable.classList.remove("hidden");
+    } else unavailable.classList.add("hidden");
+  }
+}
+
+document.getElementById("btn-browser-start").addEventListener("click", async () => {
+  const btn = document.getElementById("btn-browser-start");
+  btn.disabled = true;
+  btn.textContent = "启动中…";
+  try {
+    state.browserStatus = await api("/api/browser/start", { method: "POST" });
+    renderBrowserStatus();
+    showToast("✅ 服务器浏览器已启动；在画面内输入 noVNC 密码即可操作");
+  } catch (err) {
+    showToast(`浏览器启动失败：${err.message}`);
+    state.browserStatus = await api("/api/browser/status").catch(() => ({ available: false }));
+    renderBrowserStatus();
+  } finally {
+    btn.textContent = "🌐 启动浏览器";
+  }
+});
+
+document.getElementById("btn-browser-refresh").addEventListener("click", async () => {
+  state.browserStatus = await api("/api/browser/status").catch(() => ({ available: false, active: false }));
+  renderBrowserStatus();
+  showToast(state.browserStatus.available ? "已检查服务器浏览器状态" : "未检测到可用的浏览器服务");
+});
+
+document.getElementById("btn-browser-stop").addEventListener("click", async () => {
+  try {
+    state.browserStatus = await api("/api/browser/stop", { method: "POST" });
+    const frame = document.getElementById("browser-frame");
+    frame.src = "about:blank";
+    renderBrowserStatus();
+    showToast("⏹ 浏览器会话已结束，工作区登录状态仍保留");
+  } catch (err) {
+    showToast(`结束浏览器会话失败：${err.message}`);
+  }
 });
 
 // Navigation
@@ -2879,7 +2949,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -2892,6 +2962,7 @@ async function loadAll() {
     api(`/api/calendar?${calQs.toString()}`),
     api("/api/workspaces"),
     api("/api/workspaces/summary").catch(() => ({ workspaces: [] })),
+    api("/api/browser/status").catch(() => ({ available: false, active: false })),
     api("/api/templates"),
     api("/api/presets"),
   ]);
@@ -2909,11 +2980,13 @@ async function loadAll() {
   state.calendar = calData;
   state.workspaces = wsData;
   state.workspaceSummary = wsSummary;
+  state.browserStatus = browserStatus;
   state.templates = tplData;
   state.presets = presetsData.presets || [];
 
   renderWorkspaces();
   renderWorkspaceSummary();
+  renderBrowserStatus();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();

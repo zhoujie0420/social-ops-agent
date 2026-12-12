@@ -2,6 +2,9 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.11.0] - 2026-12-12
+- **Single-User Server Browser Prototype**: Added an optional Selenium Chromium sidecar with a persistent browser profile per active workspace, password-gated noVNC viewer embedded at `/browser/`, and workbench APIs to start, inspect, and stop one browser session. Demo mode disables browser controls; Selenium ports remain private to Docker networking.
+
 ## [1.10.0] - 2026-12-12
 - **Studio Unsaved-Edit Reliability**: Switched dirty tracking to delegated input/change handlers so dynamically added Douyin beats are tracked, preserved edits in other platform studios across refreshes, and added unsaved guards for Douyin episode changes and workspace replacement actions.
 - **Demo Workspace Count Clarity**: The active demo workspace summary now reflects its sample calendar counts and labels the rows as demo data instead of showing zero counts across the board.

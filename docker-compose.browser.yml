@@ -1,0 +1,16 @@
+services:
+  remote-browser:
+    build: ./browser
+    shm_size: "2gb"
+    environment:
+      SE_VNC_PASSWORD: ${SOA_BROWSER_VNC_PASSWORD:?Set SOA_BROWSER_VNC_PASSWORD before starting the remote browser}
+      SE_VNC_NO_PASSWORD: "false"
+      SE_VNC_VIEW_ONLY: "false"
+      SE_NODE_MAX_SESSIONS: "1"
+      SE_NODE_SESSION_TIMEOUT: "28800"
+    volumes:
+      - browser-profiles:/home/seluser/browser-profiles
+    restart: unless-stopped
+
+volumes:
+  browser-profiles:

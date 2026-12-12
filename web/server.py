@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, demo_profiles, guardrails, notifier, renderer, router, state_db, workspaces  # noqa: E402
+from core import __version__, demo_profiles, guardrails, notifier, remote_browser, renderer, router, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -220,6 +220,14 @@ def _demo_llm_status_payload() -> dict[str, Any]:
 
 def _demo_workspaces_payload() -> dict[str, Any]:
     return demo_profiles.get_demo_workspaces(DEMO_PROFILE)
+
+
+def _stop_browser_session_on_workspace_change() -> None:
+    try:
+        if remote_browser.status().get("active"):
+            remote_browser.stop()
+    except OSError:
+        pass
 
 
 def _demo_calendar_payload(month: str | None = None, platform: str | None = None) -> dict[str, Any]:
@@ -766,6 +774,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, _get_overview_payload())
         elif path == "/api/setup/status":
             self._send_json(200, _get_setup_status_payload())
+        elif path == "/api/browser/status":
+            self._send_json(200, {"available": False, "active": False, "workspace": None} if FORCE_DEMO_MODE else remote_browser.status())
         elif path == "/api/presets":
             if FORCE_DEMO_MODE:
                 self._send_json(200, {"presets": demo_profiles.get_demo_presets(DEMO_PROFILE)})
@@ -898,6 +908,16 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         global DEMO_PROFILE
         path = urlparse(self.path).path
+        if path in ("/api/browser/start", "/api/browser/stop"):
+            if FORCE_DEMO_MODE:
+                self._send_json(403, {"error": "Remote browser is disabled in read-only Demo mode"})
+                return
+            try:
+                result = remote_browser.start() if path.endswith("/start") else remote_browser.stop()
+                self._send_json(200, result)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self._send_json(503, {"error": f"Remote browser unavailable: {exc}"})
+            return
         if FORCE_DEMO_MODE and path not in (
             "/api/compliance/check",
             "/api/compliance/autofix",
@@ -1469,6 +1489,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     description=str(body.get("description") or ""),
                 )
                 reg = workspaces.switch_workspace(entry["slug"])
+                _stop_browser_session_on_workspace_change()
                 self._send_json(200, {"ok": True, "created": entry, **reg})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
@@ -1479,6 +1500,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 return
             try:
                 reg = workspaces.switch_workspace(str(body.get("slug") or "default"))
+                _stop_browser_session_on_workspace_change()
                 self._send_json(200, {"ok": True, **reg})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
@@ -1513,6 +1535,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     target_name=str(body.get("name") or "").strip() or None,
                     overwrite=bool(body.get("overwrite")),
                 )
+                _stop_browser_session_on_workspace_change()
                 self._send_json(200, res)
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
@@ -1523,6 +1546,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 return
             try:
                 reg = workspaces.delete_workspace(str(body.get("slug") or ""))
+                _stop_browser_session_on_workspace_change()
                 self._send_json(200, {"ok": True, **reg})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})

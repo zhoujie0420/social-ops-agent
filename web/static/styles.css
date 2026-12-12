@@ -1391,3 +1391,20 @@ html, body {
   }
   .form-span-2 { grid-column: span 1; }
 }
+.browser-frame-wrap {
+  width: 100%;
+  height: min(72vh, 900px);
+  min-height: 420px;
+  overflow: hidden;
+  background: #080b10;
+  border: 1px solid var(--border-color, #263244);
+  border-radius: 12px;
+}
+
+.browser-frame-wrap iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #080b10;
+}
