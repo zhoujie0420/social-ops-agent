@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.18.0] - 2026-12-12
+- **Background Schedule Runner & Overdue Alerts (`core/scheduler.py`)**: Added idempotent scheduler tick engine that dispatches due `x_api_v2` publish jobs, stages due `browser_handoff` jobs with Feishu/WeCom/Telegram/DingTalk reminders, and sends overdue calendar digests.
+- **CLI, API & Calendar UI Controls**: Added `python3 core/agent_cli.py tick [--dry-run] [--json]`, `GET /api/scheduler/status`, `POST /api/scheduler/tick`, optional in-process daemon (`SOA_SCHEDULER_ENABLED=true`, `SOA_SCHEDULER_INTERVAL=300`), and Calendar UI **🧪 调度演练 / ▶ 立即巡检触发** controls.
+
 ## [1.17.0] - 2026-12-12
 - **Standalone Residential-IP Edge Publisher Worker (`scripts/edge_worker.py`)**: Added a zero-dependency Python stdlib CLI that runs on any home-broadband Mac, Mini PC, or AdsPower host to poll `POST /api/publish/edge/claim` (with Bearer `SOA_EDGE_WORKER_TOKEN`), download `handoff_manifest.json` and staged PNG/MP4 assets with strict filename sanitization, generate ready-to-paste `copy_text.txt`, optionally open the staged folder + creator upload URL locally (`--open-browser`), and report `awaiting_confirm` / `published` / `failed` back to the cloud server (`--interactive` or unattended mode).
 - **Edge Claim Enrichment & Docs**: Included `creator_url` in `/api/publish/edge/claim` responses and documented Edge Worker deployment in [docs/SERVER_PUBLISHING.md](docs/SERVER_PUBLISHING.md).

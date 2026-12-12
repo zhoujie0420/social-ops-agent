@@ -50,3 +50,19 @@ python3 scripts/edge_worker.py --once --open-browser --interactive
 
 Each claimed job is staged cleanly into `<work-dir>/<job_id>/` containing `handoff_manifest.json`, downloaded media files, and a ready-to-paste `copy_text.txt`. After posting in your real residential-IP browser profile, confirm either in the terminal (`--interactive`) or via **✅ 确认已发** in the Workbench Publish Queue.
 
+## 5. Background Schedule Runner & Overdue Alerts (`core/scheduler.py`)
+
+Trigger due publish jobs and overdue calendar alerts either via cron or the built-in background loop:
+
+```bash
+# Option A: System cron / systemd timer (recommended for stateless predictability)
+python3 core/agent_cli.py tick --dry-run --json
+python3 core/agent_cli.py tick
+
+# Option B: In-process background daemon inside web/server.py
+export SOA_SCHEDULER_ENABLED=true
+export SOA_SCHEDULER_INTERVAL=300
+python3 core/agent_cli.py serve --host 127.0.0.1 --port 8787
+```
+
+

@@ -768,6 +768,18 @@
               </div>
             </div>
 
+            <div id="cal-scheduler-bar" class="approval-bar" style="margin-bottom:12px;">
+              <div class="approval-bar-info">
+                <strong>⏱ 排期调度与逾期告警</strong>
+                <span id="sched-status-badge" class="badge badge-info">手动触发</span>
+                <span id="sched-meta-text" class="text-muted">可设 SOA_SCHEDULER_ENABLED=true 或 cron 调用 agent_cli.py tick</span>
+              </div>
+              <div class="btn-row">
+                <button id="btn-sched-dryrun" class="btn btn-ghost" type="button">🧪 调度演练</button>
+                <button id="btn-sched-tick" class="btn btn-secondary" type="button">▶ 立即巡检触发</button>
+              </div>
+            </div>
+
             <div class="cal-legend">
               <span><i class="cal-dot dot-published"></i> 已发布 (published)</span>
               <span><i class="cal-dot dot-scheduled"></i> 计划排期 (scheduled)</span>

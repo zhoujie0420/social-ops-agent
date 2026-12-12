@@ -28,9 +28,9 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.15**: Read-only Workspace Health Overview (`workspaces.get_portfolio_health` with drafts, upcoming/overdue schedules, pending approvals/publishes, last activity, and clickable jump warnings) and per-workspace Brand Kit (`brand_kit.json` + automatic Creator/BYOK prompt injection + ZIP backup support).
 - [x] **v1.16**: Calendar Week & Agenda views (`月视图` / `周视图` / `议程视图`), overdue item highlighting, and two-step confirmed batch date shifts (`state_db.batch_shift_calendar_dates` + `POST /api/calendar/batch-shift` with mandatory `dry_run` before/after preview).
 - [x] **v1.17**: Standalone zero-dependency Residential-IP Edge Publisher Worker CLI (`scripts/edge_worker.py`) for polling cloud `edge_worker` jobs, safely downloading staged media + `copy_text.txt`, opening local creator upload pages, and reporting publish outcomes back to the server.
+- [x] **v1.18**: Background Schedule Runner & Overdue Alerts (`core/scheduler.py`, `agent_cli.py tick`, `/api/scheduler/*`, optional `SOA_SCHEDULER_ENABLED=true` daemon, and Calendar dry-run/live trigger controls).
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.18 — Background Schedule Runner & Overdue Alerts**: Optional periodic scheduler loop that dispatches due `x_api_v2` jobs, notifies Feishu/Telegram/WeCom for due `browser_handoff` posts, and sends daily overdue digests.
 - [ ] **v1.19 — Media Asset Library & Overseas Platform Plugins**: Per-workspace product photo/B-roll asset library for card & Remotion templates, plus TikTok / Instagram Reels policy & template packs.
 
 ### Release ordering

@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, auth, branding, demo_profiles, guardrails, notifier, publisher, remote_browser, renderer, router, state_db, workspaces  # noqa: E402
+from core import __version__, auth, branding, demo_profiles, guardrails, notifier, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -813,6 +813,15 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/scheduler/tick":
+            body = self._read_json_body() or {}
+            res = scheduler.run_scheduler_tick(
+                dry_run=bool(body.get("dry_run")),
+                dispatch_x_api=bool(body.get("dispatch_x_api", True)),
+                notify_overdue=bool(body.get("notify_overdue", True)),
+            )
+            self._send_json(200, res)
+            return
         if path == "/api/brand-kit":
             body = self._read_json_body()
             if body is None:
@@ -828,6 +837,22 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
+        elif path == "/api/scheduler/status":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "enabled": False,
+                        "daemon_running": False,
+                        "interval_seconds": 300,
+                        "due_jobs_count": 1,
+                        "overdue_calendar_count": 1,
+                        "last_tick": None,
+                        "demo_mode": True,
+                    },
+                )
+            else:
+                self._send_json(200, scheduler.get_scheduler_status())
         elif path == "/api/approvals":
             if FORCE_DEMO_MODE:
                 self._send_json(
@@ -1145,6 +1170,15 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/scheduler/tick":
+            body = self._read_json_body() or {}
+            res = scheduler.run_scheduler_tick(
+                dry_run=bool(body.get("dry_run")),
+                dispatch_x_api=bool(body.get("dispatch_x_api", True)),
+                notify_overdue=bool(body.get("notify_overdue", True)),
+            )
+            self._send_json(200, res)
             return
         if path == "/api/brand-kit":
             body = self._read_json_body()
@@ -2116,6 +2150,8 @@ def run_server(host: str = "127.0.0.1", port: int = 8787, demo_mode: bool = Fals
         workspaces.apply_active_workspace()
         if not state_db.DEFAULT_DB_PATH.exists():
             state_db.ingest_all()
+        if scheduler.start_background_scheduler_if_enabled():
+            print("Background schedule runner enabled (SOA_SCHEDULER_ENABLED=true)", flush=True)
     httpd = ThreadingHTTPServer((host, port), WorkbenchHandler)
     mode_tag = f" [DEMO MODE: {DEMO_PROFILE}]" if FORCE_DEMO_MODE else ""
     print(f"Social Ops Workbench{mode_tag} running at http://{host}:{port}", flush=True)

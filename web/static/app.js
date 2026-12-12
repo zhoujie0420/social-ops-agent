@@ -19,6 +19,7 @@ const state = {
   studioDirty: { x: false, xiaohongshu: false, douyin: false },
   browserStatus: null,
   publishStatus: null,
+  schedulerStatus: null,
   authStatus: null,
   branding: null,
   brandKit: null,
@@ -3511,7 +3512,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, approvalsData, brandKitData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -3526,6 +3527,7 @@ async function loadAll() {
     api("/api/workspaces/summary").catch(() => ({ workspaces: [] })),
     api("/api/browser/status").catch(() => ({ available: false, active: false })),
     api("/api/publish/status").catch(() => ({ jobs: [], counts: {} })),
+    api("/api/scheduler/status").catch(() => ({ enabled: false })),
     api("/api/approvals").catch(() => ({ approvals: [] })),
     api("/api/brand-kit").catch(() => ({ configured: false })),
     api("/api/templates"),
@@ -3547,6 +3549,7 @@ async function loadAll() {
   state.workspaceSummary = wsSummary;
   state.browserStatus = browserStatus;
   state.publishStatus = publishStatus;
+  state.schedulerStatus = schedulerStatus;
   state.approvals = approvalsData.approvals || [];
   state.brandKit = brandKitData;
   state.templates = tplData;
@@ -3556,6 +3559,7 @@ async function loadAll() {
   renderWorkspaceSummary();
   renderBrowserStatus();
   renderPublishStatus();
+  renderSchedulerStatus();
   renderApprovalBar();
   renderBrandKit();
   renderOverview();
@@ -4050,3 +4054,38 @@ document.getElementById("btn-pub-x-clear")?.addEventListener("click", async () =
     showToast(`清除失败：${err.message}`);
   }
 });
+
+function renderSchedulerStatus() {
+  const st = state.schedulerStatus || {};
+  const badge = document.getElementById("sched-status-badge");
+  const meta = document.getElementById("sched-meta-text");
+  if (badge) {
+    badge.textContent = st.daemon_running ? `后台巡检中 (${st.interval_seconds || 300}s)` : "按需触发 / Cron";
+    badge.className = `badge ${st.daemon_running ? "badge-ok" : "badge-info"}`;
+  }
+  if (meta) {
+    const last = st.last_tick?.ran_at ? `上次巡检 ${String(st.last_tick.ran_at).replace("T", " ").slice(5, 16)}` : "尚未运行";
+    meta.textContent = `到期任务 ${Number(st.due_jobs_count || 0)} 条 · 逾期排期 ${Number(st.overdue_calendar_count || 0)} 条 · ${last}`;
+  }
+}
+
+async function triggerSchedulerTick(dryRun) {
+  try {
+    const res = await api("/api/scheduler/tick", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dry_run: dryRun }),
+    });
+    state.schedulerStatus = await api("/api/scheduler/status").catch(() => state.schedulerStatus);
+    renderSchedulerStatus();
+    if (!dryRun) await loadAll();
+    showToast(
+      `${dryRun ? "🧪 调度演练" : "▶ 巡检完成"}：到期任务 ${res.due_jobs_found} 条，逾期排期 ${res.overdue_calendar_count} 条`
+    );
+  } catch (err) {
+    showToast(`调度执行失败：${err.message}`);
+  }
+}
+
+document.getElementById("btn-sched-dryrun")?.addEventListener("click", () => triggerSchedulerTick(true));
+document.getElementById("btn-sched-tick")?.addEventListener("click", () => triggerSchedulerTick(false));

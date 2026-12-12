@@ -353,6 +353,26 @@ def cmd_version(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tick(args: argparse.Namespace) -> int:
+    from core import scheduler, workspaces
+
+    workspaces.apply_active_workspace()
+    res = scheduler.run_scheduler_tick(
+        dry_run=bool(args.dry_run),
+        dispatch_x_api=not bool(args.no_x_api),
+        notify_overdue=not bool(args.no_overdue),
+    )
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        mode = "DRY-RUN" if res["dry_run"] else "LIVE"
+        print(
+            f"[tick:{mode}] due_jobs={res['due_jobs_found']} dispatched={len(res['dispatched_jobs'])} "
+            f"overdue_calendar={res['overdue_calendar_count']} overdue_notified={res['overdue_notified']}"
+        )
+    return 0
+
+
 def cmd_maintain(args: argparse.Namespace) -> int:
     import urllib.request
 
@@ -368,7 +388,7 @@ def cmd_maintain(args: argparse.Namespace) -> int:
     # 1. py_compile
     py_files = [
         str(p)
-        for folder in ("core", "web", "tests", "platforms/douyin/scripts")
+        for folder in ("core", "web", "tests", "scripts", "platforms/douyin/scripts")
         for p in sorted((REPO_ROOT / folder).glob("*.py"))
     ]
     r_pyc = subprocess.run([sys.executable, "-m", "py_compile", *py_files], cwd=str(REPO_ROOT), capture_output=True, text=True)
@@ -503,6 +523,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_route.add_argument("--mode", choices=["brief", "api"], default="brief")
     p_route.add_argument("--json", action="store_true")
 
+    p_tick = sub.add_parser("tick", help="Run one scheduler pass (dispatch due publish jobs and alert on overdue items).")
+    p_tick.add_argument("--dry-run", action="store_true", help="Preview due jobs & overdue alerts without writing or sending")
+    p_tick.add_argument("--no-x-api", action="store_true", help="Skip automatic X API v2 dispatch")
+    p_tick.add_argument("--no-overdue", action="store_true", help="Skip overdue calendar digest notification")
+    p_tick.add_argument("--json", action="store_true")
+
     return parser
 
 
@@ -522,6 +548,7 @@ def main() -> int:
         "version": cmd_version,
         "maintain": cmd_maintain,
         "route": cmd_route,
+        "tick": cmd_tick,
     }
     return handlers[args.command](args)
 

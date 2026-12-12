@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import auth, branding, guardrails, mcp_server, notifier, publisher, renderer, router, state_db, workspaces  # noqa: E402
+from core import auth, branding, guardrails, mcp_server, notifier, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -1283,6 +1283,68 @@ class TestEdgeWorkerScript(unittest.TestCase):
             self.assertIn("#AI日常", copy_txt)
             self.assertEqual(len(reported), 1)
             self.assertEqual(reported[0]["status"], "awaiting_confirm")
+
+
+class TestSchedulerRunner(unittest.TestCase):
+    def test_due_jobs_future_skip_and_overdue_digest(self) -> None:
+        from datetime import datetime
+
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            db_path = rt / "state.db"
+            (rt / "xiaohongshu").mkdir(parents=True, exist_ok=True)
+            (rt / "xiaohongshu" / "card_01.png").write_bytes(b"\x89PNG\r\n\x1a\nsched")
+
+            orig_rt = state_db.RUNTIME_DIR
+            orig_db = state_db.DEFAULT_DB_PATH
+            orig_cfg = notifier.LOCAL_CONFIG_PATH
+            try:
+                state_db.RUNTIME_DIR = rt
+                state_db.DEFAULT_DB_PATH = db_path
+                notifier.LOCAL_CONFIG_PATH = Path(td) / "accounts.local.yaml"
+
+                # 1. Due browser_handoff job (scheduled_for <= now)
+                state_db.create_publish_job(
+                    job_id="pub_xhs_due",
+                    platform="xiaohongshu",
+                    mode="browser_handoff",
+                    title="到期小红书笔记",
+                    payload={"title": "下班后整理流程的一天", "body": "今天顺手把工作流理顺了，省下很多重复操作。", "format_id": "life_comic"},
+                    media_paths=["xiaohongshu/card_01.png"],
+                    scheduled_for="2026-12-12T09:00",
+                    db_path=db_path,
+                )
+                # 2. Future job (must NOT be dispatched)
+                state_db.create_publish_job(
+                    job_id="pub_x_future",
+                    platform="x",
+                    mode="x_api_v2",
+                    title="Future X",
+                    payload={"title": "Future X", "body": "Liquidity stayed tight into the close."},
+                    scheduled_for="2026-12-20T09:00",
+                    db_path=db_path,
+                )
+                # 3. Overdue calendar item
+                state_db.schedule_content_item(
+                    platform="douyin", title="逾期抖音脚本", scheduled_date="2026-12-05", db_path=db_path
+                )
+
+                now_dt = datetime(2026, 12, 12, 10, 0)
+                dry = scheduler.run_scheduler_tick(now=now_dt, dry_run=True, db_path=db_path)
+                self.assertEqual(dry["due_jobs_found"], 1)
+                self.assertEqual(dry["overdue_calendar_count"], 1)
+                self.assertTrue(dry["overdue_notified"])
+                # Dry-run should not mutate job status
+                self.assertEqual(state_db.get_publish_job("pub_xhs_due", db_path=db_path)["status"], "queued")
+
+                live = scheduler.run_scheduler_tick(now=now_dt, dry_run=False, db_path=db_path)
+                self.assertEqual(live["due_jobs_found"], 1)
+                self.assertEqual(state_db.get_publish_job("pub_xhs_due", db_path=db_path)["status"], "awaiting_confirm")
+                self.assertEqual(state_db.get_publish_job("pub_x_future", db_path=db_path)["status"], "queued")
+            finally:
+                state_db.RUNTIME_DIR = orig_rt
+                state_db.DEFAULT_DB_PATH = orig_db
+                notifier.LOCAL_CONFIG_PATH = orig_cfg
 
 
 if __name__ == "__main__":
