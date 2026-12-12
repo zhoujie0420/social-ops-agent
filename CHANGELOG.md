@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.15.0] - 2026-12-12
+- **Read-Only Workspace Health Overview (`workspaces.get_portfolio_health`)**: Upgraded `/api/workspaces/summary` and the Overview portfolio table to report per-workspace `draft_count`, `upcoming_count`, `overdue_count`, `pending_approvals`, `pending_publish_jobs`, `last_activity`, `brand_kit_ready`, and clickable warning pills that switch workspaces and jump directly to the relevant tab (`calendar` / `studio` / `settings`) — querying each workspace strictly read-only (`mode=ro`) without switching active state.
+- **Per-Workspace Brand Kit (`brand_kit.json`, `/api/brand-kit`)**: Added isolated brand knowledge storage (brand name, industry, audience, voice, product facts, forbidden claims, CTA) included in sanitized workspace ZIP backups/restores, with automatic prompt injection into Creator Studio (`router.build_multiplatform_brief` & BYOK API generation) and a dedicated Brand Kit editor in Settings.
+
 ## [1.14.0] - 2026-12-12
 - **Commercial Auth & 3-Role RBAC (`core/auth.py`)**: Added zero-dependency PBKDF2-SHA256 password hashing, HMAC-SHA256 signed `HttpOnly` session cookies (`soa_session`), and declarative 3-role RBAC (`admin`, `operator`, `viewer`) across all Workbench GET/POST/PUT routes; stays disabled by default for frictionless local single-user and `--demo` usage until `SOA_ADMIN_PASSWORD` or `config/users.local.yaml` is configured.
 - **Studio Draft Approval Workflow (`approval_records` in `core/state_db.py`)**: Added per-workspace draft approval state tracking (`draft` / `in_review` / `approved` / `rejected` with submitter, reviewer, and comment), `/api/approvals*` endpoints, and an inline Studio Approval Bar (`📨 提交审核` / `✅ 审核通过` / `↩ 驳回修改`).

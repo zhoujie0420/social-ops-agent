@@ -291,12 +291,18 @@ def build_multiplatform_brief(
             f"- Required hashtags in title: {' '.join(dyp.get('required_hashtags') or [])}."
         )
 
+    from core import workspaces as _workspaces
+
+    brand_kit_block = _workspaces.format_brand_kit_prompt_context()
+    brand_kit_section = f"\n\n{brand_kit_block}\n" if brand_kit_block else "\n"
+
     prompt_md = (
         "# Multi-Platform Social Ops Routing Task (1 Topic -> 3 Native Formats)\n\n"
         f"- **Topic**: {clean_topic}\n"
         f"- **Angle / User Note**: {angle.strip() or 'Pick the sharpest native angle per platform'}\n"
-        f"- **Target Platforms**: {', '.join(clean_platforms)}\n\n"
-        "## Live Historical Attribution (From `runtime/state.db`)\n"
+        f"- **Target Platforms**: {', '.join(clean_platforms)}"
+        + brand_kit_section
+        + "\n## Live Historical Attribution (From `runtime/state.db`)\n"
         + ("\n".join(top_formats_lines) if top_formats_lines else "- No historical data yet; follow baseline playbooks.")
         + "\n\n## Hard Compliance & Cooldown Constraints\n"
         + "\n\n".join(rules_sections)

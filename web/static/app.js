@@ -21,6 +21,7 @@ const state = {
   publishStatus: null,
   authStatus: null,
   branding: null,
+  brandKit: null,
   approvals: [],
   templates: null,
   presets: [],
@@ -2919,8 +2920,65 @@ function renderWorkspaceSummary() {
   const box = document.getElementById("workspace-summary");
   const rows = state.workspaceSummary?.workspaces || [];
   if (!box) return;
-  box.innerHTML = rows.length ? `${state.workspaceSummary?.demo_sample ? '<div class="text-muted" style="margin-bottom:8px;">演示样例计数仅对应当前演示品牌，其余工作区为示例空数据。</div>' : ''}<table><thead><tr><th>品牌工作区</th><th>内容总数</th><th>待排期</th><th>已发布</th><th>状态</th></tr></thead><tbody>${rows.map((w) => `<tr><td><strong>${esc(w.name || w.slug)}</strong><div class="text-muted">${esc(w.slug)}</div></td><td>${Number(w.content_count || 0)}</td><td>${Number(w.scheduled_count || 0)}</td><td>${Number(w.published_count || 0)}</td><td>${w.slug === state.workspaceSummary?.active ? '<span class="badge badge-ok">当前</span>' : '<span class="text-muted">独立工作区</span>'}</td></tr>`).join("")}</tbody></table>` : '<div class="empty-state">暂无工作区数据</div>';
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty-state">暂无工作区数据</div>';
+    return;
+  }
+  const activeSlug = state.workspaceSummary?.active || "default";
+  const demoNote = state.workspaceSummary?.demo_sample
+    ? '<div class="text-muted" style="margin-bottom:8px;">演示样例计数仅对应当前演示品牌，其余工作区为示例空数据。</div>'
+    : "";
+  box.innerHTML = `${demoNote}<table><thead><tr><th>品牌工作区</th><th>内容 / 草稿</th><th>排期（即将 / 逾期）</th><th>待审 / 待发</th><th>最近活跃</th><th>健康度与快捷处理</th></tr></thead><tbody>${rows
+    .map((w) => {
+      const isCur = w.slug === activeSlug;
+      const overdue = Number(w.overdue_count || 0);
+      const upcoming = Number(w.upcoming_count || 0);
+      const lastAct = w.last_activity ? String(w.last_activity).replace("T", " ").slice(5, 16) : "—";
+      const warns = Array.isArray(w.warnings) ? w.warnings : [];
+      const healthHtml = warns.length
+        ? `<div class="btn-row" style="gap:4px;">${warns
+            .map(
+              (wn) =>
+                `<button type="button" class="btn btn-ghost btn-ws-health-jump" style="padding:2px 8px;font-size:11px;" data-slug="${esc(w.slug)}" data-view="${esc(wn.target_view || "overview")}">${esc(wn.label)}</button>`
+            )
+            .join("")}</div>`
+        : '<span class="badge badge-ok">健康</span>';
+      return `<tr>
+        <td><strong>${esc(w.name || w.slug)}</strong> ${isCur ? '<span class="badge badge-ok">当前</span>' : ""}<div class="text-muted">${esc(w.slug)}</div></td>
+        <td>${Number(w.content_count || 0)} <span class="text-muted">/ ${Number(w.draft_count || 0)} 草稿</span></td>
+        <td>${upcoming} ${overdue > 0 ? `<span class="badge badge-err">${overdue} 逾期</span>` : '<span class="text-muted">/ 0 逾期</span>'}</td>
+        <td>${Number(w.pending_approvals || 0)} <span class="text-muted">/ ${Number(w.pending_publish_jobs || 0)}</span></td>
+        <td><span class="text-muted">${esc(lastAct)}</span></td>
+        <td>${healthHtml}</td>
+      </tr>`;
+    })
+    .join("")}</tbody></table>`;
 }
+
+document.getElementById("workspace-summary")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest(".btn-ws-health-jump");
+  if (!btn) return;
+  const slug = btn.dataset.slug;
+  const targetView = btn.dataset.view || "overview";
+  const activeSlug = state.workspaces?.active || "default";
+  if (slug && slug !== activeSlug && !isDemoMode()) {
+    if (hasStudioChanges() && !window.confirm("工坊有未保存修改，切换工作区会丢弃这些修改。继续吗？")) return;
+    try {
+      await api("/api/workspaces/switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug }),
+      });
+      discardStudioChanges();
+      state.selectedEp = null;
+      state.currentTask = null;
+      await loadAll();
+    } catch (err) {
+      return showToast(`切换工作区失败：${err.message}`);
+    }
+  }
+  switchView(targetView);
+});
 
 document.getElementById("btn-ws-delete").addEventListener("click", async () => {
   const active = state.workspaces?.active || "default";
@@ -3232,7 +3290,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, approvalsData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, approvalsData, brandKitData, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -3248,6 +3306,7 @@ async function loadAll() {
     api("/api/browser/status").catch(() => ({ available: false, active: false })),
     api("/api/publish/status").catch(() => ({ jobs: [], counts: {} })),
     api("/api/approvals").catch(() => ({ approvals: [] })),
+    api("/api/brand-kit").catch(() => ({ configured: false })),
     api("/api/templates"),
     api("/api/presets"),
   ]);
@@ -3268,6 +3327,7 @@ async function loadAll() {
   state.browserStatus = browserStatus;
   state.publishStatus = publishStatus;
   state.approvals = approvalsData.approvals || [];
+  state.brandKit = brandKitData;
   state.templates = tplData;
   state.presets = presetsData.presets || [];
 
@@ -3276,6 +3336,7 @@ async function loadAll() {
   renderBrowserStatus();
   renderPublishStatus();
   renderApprovalBar();
+  renderBrandKit();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();
@@ -3456,6 +3517,51 @@ document.getElementById("btn-wl-save")?.addEventListener("click", async () => {
     });
     applyBranding(res);
     showToast("🎨 已更新白标品牌配置");
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+});
+
+function renderBrandKit() {
+  const bk = state.brandKit || {};
+  const badge = document.getElementById("bk-status-badge");
+  if (badge) {
+    badge.textContent = bk.configured ? "已配置 · 自动注入创作台" : "未配置";
+    badge.className = `badge ${bk.configured ? "badge-ok" : "badge-warn"}`;
+  }
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = v || "";
+  };
+  setVal("bk-brand-name", bk.brand_name);
+  setVal("bk-industry", bk.industry);
+  setVal("bk-audience", bk.target_audience);
+  setVal("bk-cta", bk.default_cta);
+  setVal("bk-voice", bk.brand_voice);
+  setVal("bk-facts", bk.product_facts);
+  setVal("bk-forbidden", bk.forbidden_claims);
+}
+
+document.getElementById("btn-bk-save")?.addEventListener("click", async () => {
+  try {
+    const res = await api("/api/brand-kit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        brand_name: document.getElementById("bk-brand-name")?.value || "",
+        industry: document.getElementById("bk-industry")?.value || "",
+        target_audience: document.getElementById("bk-audience")?.value || "",
+        default_cta: document.getElementById("bk-cta")?.value || "",
+        brand_voice: document.getElementById("bk-voice")?.value || "",
+        product_facts: document.getElementById("bk-facts")?.value || "",
+        forbidden_claims: document.getElementById("bk-forbidden")?.value || "",
+      }),
+    });
+    state.brandKit = res;
+    renderBrandKit();
+    state.workspaceSummary = await api("/api/workspaces/summary").catch(() => state.workspaceSummary);
+    renderWorkspaceSummary();
+    showToast("🏷️ 已保存当前工作区 Brand Kit");
   } catch (err) {
     showToast(`保存失败：${err.message}`);
   }

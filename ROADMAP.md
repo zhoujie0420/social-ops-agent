@@ -25,9 +25,9 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.12**: Local autosave & draft recovery (`web/static/draft_recovery.js`) debouncing in-progress X, Xiaohongshu, and Douyin editor fields to `localStorage` keyed by workspace/platform/episode, with diff-gated restore/discard banners, automatic cleanup on save/render/rollback/workspace delete, strict secret exclusion, and Demo mode bypass.
 - [x] **v1.13**: Unified server publishing pipeline (`core/publisher.py` + `publish_jobs` queue) with guardrail-gated X Official API v2 publishing (OAuth 1.0a + media upload + dry-run), Server Browser Handoff (`/home/seluser/handoff` read-only mount + `awaiting_confirm` flow), and token-gated Edge Worker pull/report APIs for residential-IP Xiaohongshu/Douyin execution.
 - [x] **v1.14**: Commercial Auth, 3-Role RBAC (`admin` / `operator` / `viewer` via PBKDF2-SHA256 + signed `HttpOnly` cookies), Studio Draft Approval Workflow (`draft → in_review → approved/rejected`), and White-Label Branding (`core/branding.py` + branded Markdown report export).
+- [x] **v1.15**: Read-only Workspace Health Overview (`workspaces.get_portfolio_health` with drafts, upcoming/overdue schedules, pending approvals/publishes, last activity, and clickable jump warnings) and per-workspace Brand Kit (`brand_kit.json` + automatic Creator/BYOK prompt injection + ZIP backup support).
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.15 — Workspace Health Overview & Brand Kit**: Extend the read-only portfolio view with draft counts, upcoming/overdue schedules, and per-workspace Brand Kit (logo, palette, product knowledge injection into Creator & renderers).
 - [ ] **v1.16 — Calendar Week & Agenda Workflows**: Add week and agenda views for near-term execution, highlight overdue/unassigned items, and support confirmed batch date shifts.
 
 ### Release ordering

@@ -7,6 +7,7 @@ import io
 import json
 import re
 import shutil
+import sqlite3
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -208,6 +209,7 @@ def export_workspace_zip(slug: str | None = None) -> tuple[str, bytes]:
         candidates: list[tuple[Path, str]] = [
             (ws_runtime / "state.db", "state.db"),
             (ws_runtime / "workspace_templates.json", "workspace_templates.json"),
+            (ws_runtime / "brand_kit.json", "brand_kit.json"),
             (ws_runtime / "x" / "current_draft.json", "x/current_draft.json"),
             (ws_runtime / "x" / "daily_drafts.md", "x/daily_drafts.md"),
             (ws_runtime / "xiaohongshu" / "current_draft.json", "xiaohongshu/current_draft.json"),
@@ -253,6 +255,7 @@ _RESTORE_ALLOWED_RE = re.compile(
     r"|xiaohongshu/history/rev_[A-Za-z0-9_-]+\.json"
     r"|tasks/[A-Za-z0-9_-]+\.json"
     r"|douyin/drafts/[A-Za-z0-9_-]+/episode\.json"
+    r"|brand_kit\.json"
     r")$"
 )
 
@@ -427,3 +430,184 @@ def delete_preset(name: str, platform: str) -> list[dict[str, Any]]:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return items
+
+
+DEFAULT_BRAND_KIT = {
+    "brand_name": "",
+    "industry": "",
+    "target_audience": "",
+    "brand_voice": "",
+    "product_facts": "",
+    "forbidden_claims": "",
+    "default_cta": "",
+}
+
+
+def _brand_kit_path(runtime_dir: Path | None = None) -> Path:
+    if runtime_dir is not None:
+        return runtime_dir / "brand_kit.json"
+    from core import state_db  # noqa: WPS433
+
+    return state_db.RUNTIME_DIR / "brand_kit.json"
+
+
+def load_brand_kit(runtime_dir: Path | None = None) -> dict[str, Any]:
+    path = _brand_kit_path(runtime_dir)
+    kit = dict(DEFAULT_BRAND_KIT)
+    if path.exists():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for k in DEFAULT_BRAND_KIT:
+                    if isinstance(raw.get(k), str):
+                        kit[k] = raw[k].strip()
+        except Exception:
+            pass
+    kit["configured"] = any(bool(kit[k]) for k in ("brand_name", "brand_voice", "product_facts", "target_audience"))
+    return kit
+
+
+def save_brand_kit(updates: dict[str, Any], runtime_dir: Path | None = None) -> dict[str, Any]:
+    cur = load_brand_kit(runtime_dir)
+    payload: dict[str, str] = {}
+    for k in DEFAULT_BRAND_KIT:
+        if k in updates and updates[k] is not None:
+            payload[k] = str(updates[k]).strip()[:2000]
+        else:
+            payload[k] = str(cur.get(k) or "")
+    path = _brand_kit_path(runtime_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return load_brand_kit(runtime_dir)
+
+
+def format_brand_kit_prompt_context(runtime_dir: Path | None = None) -> str:
+    """Format active workspace Brand Kit as a compact prompt context block."""
+    kit = load_brand_kit(runtime_dir)
+    if not kit.get("configured"):
+        return ""
+    lines = ["## Active Brand Kit (Workspace Context)"]
+    labels = [
+        ("brand_name", "Brand Name"),
+        ("industry", "Industry / Niche"),
+        ("target_audience", "Target Audience"),
+        ("brand_voice", "Brand Voice & Tone"),
+        ("product_facts", "Key Product Facts & Differentiators"),
+        ("forbidden_claims", "Brand Forbidden Claims"),
+        ("default_cta", "Preferred Call-to-Action"),
+    ]
+    for key, label in labels:
+        if kit.get(key):
+            lines.append(f"- **{label}**: {kit[key]}")
+    return "\n".join(lines)
+
+
+def _count_workspace_drafts(ws_runtime: Path) -> int:
+    count = 0
+    if (ws_runtime / "x" / "current_draft.json").is_file():
+        count += 1
+    if (ws_runtime / "xiaohongshu" / "current_draft.json").is_file():
+        count += 1
+    dy_dir = ws_runtime / "douyin" / "drafts"
+    if dy_dir.is_dir():
+        for ep in dy_dir.iterdir():
+            if ep.is_dir() and ((ep / "episode.json").is_file() or (ep / "script.json").is_file()):
+                count += 1
+    return count
+
+
+def get_portfolio_health(*, today: str | None = None) -> dict[str, Any]:
+    """Read-only portfolio health overview across all workspaces without switching active workspace."""
+    reg = _load_registry()
+    today_key = today or datetime.now().strftime("%Y-%m-%d")
+    summaries: list[dict[str, Any]] = []
+
+    for entry in reg.get("workspaces", []):
+        slug = str(entry.get("slug") or "default")
+        ws_runtime, _ = get_workspace_paths(slug)
+        db_path = ws_runtime / "state.db"
+
+        content_count = 0
+        scheduled_count = 0
+        published_count = 0
+        upcoming_count = 0
+        overdue_count = 0
+        pending_approvals = 0
+        pending_publish_jobs = 0
+        last_activity = ""
+
+        if db_path.is_file():
+            try:
+                with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2) as conn:
+                    conn.row_factory = sqlite3.Row
+                    tables = {
+                        r[0]
+                        for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                    }
+                    if "content_items" in tables:
+                        rows = conn.execute(
+                            "SELECT status, published_at, updated_at FROM content_items"
+                        ).fetchall()
+                        content_count = len(rows)
+                        for r in rows:
+                            st = str(r["status"] or "").lower()
+                            upd = str(r["updated_at"] or "")
+                            if upd > last_activity:
+                                last_activity = upd
+                            if st == "published":
+                                published_count += 1
+                            elif st == "scheduled":
+                                scheduled_count += 1
+                                dk = str(r["published_at"] or "")[:10]
+                                if dk and dk < today_key:
+                                    overdue_count += 1
+                                else:
+                                    upcoming_count += 1
+                    if "approval_records" in tables:
+                        row = conn.execute(
+                            "SELECT COUNT(*), MAX(updated_at) FROM approval_records WHERE status = 'in_review'"
+                        ).fetchone()
+                        pending_approvals = int(row[0] or 0)
+                        if row[1] and str(row[1]) > last_activity:
+                            last_activity = str(row[1])
+                    if "publish_jobs" in tables:
+                        row = conn.execute(
+                            "SELECT COUNT(*), MAX(updated_at) FROM publish_jobs WHERE status IN ('queued', 'awaiting_confirm')"
+                        ).fetchone()
+                        pending_publish_jobs = int(row[0] or 0)
+                        if row[1] and str(row[1]) > last_activity:
+                            last_activity = str(row[1])
+            except sqlite3.Error:
+                pass
+
+        draft_count = _count_workspace_drafts(ws_runtime)
+        brand_kit_ready = bool(load_brand_kit(ws_runtime).get("configured"))
+
+        warnings: list[dict[str, str]] = []
+        if overdue_count > 0:
+            warnings.append({"code": "overdue_schedule", "label": f"{overdue_count} 条排期逾期", "target_view": "calendar"})
+        if pending_approvals > 0:
+            warnings.append({"code": "pending_approval", "label": f"{pending_approvals} 篇待审核", "target_view": "studio"})
+        if pending_publish_jobs > 0:
+            warnings.append({"code": "pending_publish", "label": f"{pending_publish_jobs} 条待发布", "target_view": "studio"})
+        if not brand_kit_ready:
+            warnings.append({"code": "no_brand_kit", "label": "未配 Brand Kit", "target_view": "settings"})
+
+        summaries.append(
+            {
+                **entry,
+                "content_count": content_count,
+                "draft_count": draft_count,
+                "scheduled_count": scheduled_count,
+                "upcoming_count": upcoming_count,
+                "overdue_count": overdue_count,
+                "published_count": published_count,
+                "pending_approvals": pending_approvals,
+                "pending_publish_jobs": pending_publish_jobs,
+                "last_activity": last_activity,
+                "brand_kit_ready": brand_kit_ready,
+                "warnings": warnings,
+            }
+        )
+
+    return {"active": reg.get("active"), "workspaces": summaries}

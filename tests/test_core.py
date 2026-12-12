@@ -1099,5 +1099,89 @@ class TestAuthRBACApprovalAndBranding(unittest.TestCase):
                 branding.BRANDING_CONFIG_PATH = orig_brand
 
 
+class TestWorkspaceHealthAndBrandKit(unittest.TestCase):
+    def test_brand_kit_injection_and_readonly_portfolio_health(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base_rt = Path(td) / "runtime"
+            orig_base = workspaces.BASE_RUNTIME_DIR
+            orig_reg = workspaces.REGISTRY_PATH
+            orig_rt = state_db.RUNTIME_DIR
+            orig_db = state_db.DEFAULT_DB_PATH
+            orig_tasks = router.TASKS_DIR
+            try:
+                workspaces.BASE_RUNTIME_DIR = base_rt
+                workspaces.REGISTRY_PATH = base_rt / "workspaces.json"
+                base_rt.mkdir(parents=True, exist_ok=True)
+                state_db.RUNTIME_DIR = base_rt
+                state_db.DEFAULT_DB_PATH = base_rt / "state.db"
+                router.TASKS_DIR = base_rt / "tasks"
+
+                # Save Brand Kit in default workspace and verify prompt injection
+                kit = workspaces.save_brand_kit(
+                    {
+                        "brand_name": "AeroBrew Labs",
+                        "industry": "Portable Espresso Hardware",
+                        "target_audience": "Remote engineers & travelers",
+                        "brand_voice": "Crisp, data-backed, zero fluff",
+                        "product_facts": "20-bar pressure, 450g titanium body, USB-C 30 shots/charge",
+                        "forbidden_claims": "World's #1, miracle",
+                    },
+                    runtime_dir=base_rt,
+                )
+                self.assertTrue(kit["configured"])
+                task = router.build_multiplatform_brief(topic="Portable coffee on long flights", platforms=["x"])
+                self.assertIn("AeroBrew Labs", task["prompt_md"])
+                self.assertIn("20-bar pressure", task["prompt_md"])
+                self.assertIn("World's #1", task["prompt_md"])
+
+                # Populate draft, overdue schedule, pending approval, and pending publish job
+                (base_rt / "x").mkdir(parents=True, exist_ok=True)
+                (base_rt / "x" / "current_draft.json").write_text('{"main_post":"test"}', encoding="utf-8")
+                state_db.schedule_content_item(
+                    platform="x", title="Overdue Post", scheduled_date="2026-12-01", db_path=base_rt / "state.db"
+                )
+                state_db.schedule_content_item(
+                    platform="x", title="Upcoming Post", scheduled_date="2026-12-20", db_path=base_rt / "state.db"
+                )
+                state_db.set_approval_status(
+                    platform="x", status="in_review", title="Review Me", db_path=base_rt / "state.db"
+                )
+                state_db.create_publish_job(
+                    job_id="pub_x_health_1",
+                    platform="x",
+                    mode="x_api_v2",
+                    title="Queued X",
+                    payload={"body": "test"},
+                    db_path=base_rt / "state.db",
+                )
+
+                # Create a second workspace without switching active away from default
+                workspaces.create_workspace("brand-beta", "Brand Beta")
+                health = workspaces.get_portfolio_health(today="2026-12-12")
+                self.assertEqual(health["active"], "default")
+                by_slug = {w["slug"]: w for w in health["workspaces"]}
+                d_row = by_slug["default"]
+                self.assertEqual(d_row["draft_count"], 1)
+                self.assertEqual(d_row["overdue_count"], 1)
+                self.assertEqual(d_row["upcoming_count"], 1)
+                self.assertEqual(d_row["pending_approvals"], 1)
+                self.assertEqual(d_row["pending_publish_jobs"], 1)
+                self.assertTrue(d_row["brand_kit_ready"])
+                warn_codes = {w["code"] for w in d_row["warnings"]}
+                self.assertIn("overdue_schedule", warn_codes)
+                self.assertIn("pending_approval", warn_codes)
+                self.assertIn("pending_publish", warn_codes)
+
+                b_row = by_slug["brand-beta"]
+                self.assertFalse(b_row["brand_kit_ready"])
+                self.assertEqual(b_row["warnings"][0]["code"], "no_brand_kit")
+            finally:
+                workspaces.BASE_RUNTIME_DIR = orig_base
+                workspaces.REGISTRY_PATH = orig_reg
+                state_db.RUNTIME_DIR = orig_rt
+                state_db.DEFAULT_DB_PATH = orig_db
+                router.TASKS_DIR = orig_tasks
+
+
 if __name__ == "__main__":
     unittest.main()

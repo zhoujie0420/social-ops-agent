@@ -813,6 +813,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/brand-kit":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            saved = workspaces.save_brand_kit(body)
+            self._send_json(200, {"ok": True, **saved})
+            return
         if path == "/api/branding":
             self._send_json(200, branding.load_branding())
             return
@@ -907,37 +915,75 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"presets": demo_profiles.get_demo_presets(DEMO_PROFILE)})
             else:
                 self._send_json(200, {"presets": workspaces.list_presets()})
+        elif path == "/api/brand-kit":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "configured": True,
+                        "brand_name": "Demo Brand Studio",
+                        "industry": "AI / DTC Consumer Tech",
+                        "target_audience": "效率控职场人与独立创作者",
+                        "brand_voice": "克制、实测数据导向、不说空洞营销套话",
+                        "product_facts": "本地优先、零封号风控闭环、13 套视觉模板秒级出图出片",
+                        "forbidden_claims": "全网第一、100%涨粉、永久免费",
+                        "default_cta": "评论区聊聊你的工作流",
+                    },
+                )
+            else:
+                self._send_json(200, workspaces.load_brand_kit())
         elif path == "/api/workspaces":
             self._send_json(200, _demo_workspaces_payload() if FORCE_DEMO_MODE else workspaces.list_workspaces())
         elif path == "/api/workspaces/summary":
             if FORCE_DEMO_MODE:
                 ws = _demo_workspaces_payload()
                 items = _demo_calendar_payload().get("items", [])
+                today_key = datetime.now().strftime("%Y-%m-%d")
+                scheduled_items = [item for item in items if str(item.get("status", "")).lower() == "scheduled"]
+                overdue_n = sum(1 for item in scheduled_items if str(item.get("date_key") or "")[:10] < today_key)
+                upcoming_n = max(0, len(scheduled_items) - overdue_n)
                 demo_counts = {
                     "content_count": len(items),
-                    "scheduled_count": sum(1 for item in items if str(item.get("status", "")).lower() == "scheduled"),
+                    "draft_count": 3,
+                    "scheduled_count": len(scheduled_items),
+                    "upcoming_count": upcoming_n,
+                    "overdue_count": overdue_n,
                     "published_count": sum(1 for item in items if str(item.get("status", "")).lower() == "published"),
+                    "pending_approvals": 1,
+                    "pending_publish_jobs": 2,
+                    "last_activity": datetime.now().astimezone().isoformat(timespec="seconds"),
+                    "brand_kit_ready": True,
+                    "warnings": [
+                        {"code": "pending_approval", "label": "1 篇待审核", "target_view": "studio"},
+                        {"code": "pending_publish", "label": "2 条待发布", "target_view": "studio"},
+                    ],
                 }
-                self._send_json(200, {"active": ws.get("active"), "demo_sample": True, "workspaces": [
-                    {**w, **(demo_counts if w.get("slug") == ws.get("active") else {"content_count": 0, "scheduled_count": 0, "published_count": 0})}
-                    for w in ws.get("workspaces", [])
-                ]})
+                empty_counts = {
+                    "content_count": 0,
+                    "draft_count": 0,
+                    "scheduled_count": 0,
+                    "upcoming_count": 0,
+                    "overdue_count": 0,
+                    "published_count": 0,
+                    "pending_approvals": 0,
+                    "pending_publish_jobs": 0,
+                    "last_activity": "",
+                    "brand_kit_ready": False,
+                    "warnings": [{"code": "no_brand_kit", "label": "未配 Brand Kit", "target_view": "settings"}],
+                }
+                self._send_json(
+                    200,
+                    {
+                        "active": ws.get("active"),
+                        "demo_sample": True,
+                        "workspaces": [
+                            {**w, **(demo_counts if w.get("slug") == ws.get("active") else empty_counts)}
+                            for w in ws.get("workspaces", [])
+                        ],
+                    },
+                )
             else:
-                reg = workspaces.list_workspaces()
-                summaries = []
-                for entry in reg.get("workspaces", []):
-                    slug = str(entry.get("slug") or "default")
-                    db_path = workspaces.get_workspace_paths(slug)[0] / "state.db"
-                    counts = {"content_count": 0, "scheduled_count": 0, "published_count": 0}
-                    if db_path.is_file():
-                        try:
-                            with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2) as conn:
-                                row = conn.execute("SELECT COUNT(*), SUM(CASE WHEN lower(status)='scheduled' THEN 1 ELSE 0 END), SUM(CASE WHEN lower(status)='published' THEN 1 ELSE 0 END) FROM content_items").fetchone()
-                                counts = {"content_count": row[0] or 0, "scheduled_count": row[1] or 0, "published_count": row[2] or 0}
-                        except sqlite3.Error:
-                            pass
-                    summaries.append({**entry, **counts})
-                self._send_json(200, {"active": reg.get("active"), "workspaces": summaries})
+                self._send_json(200, workspaces.get_portfolio_health())
         elif path == "/api/workspaces/export":
             if FORCE_DEMO_MODE:
                 buf = io.BytesIO()
@@ -1099,6 +1145,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/brand-kit":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            saved = workspaces.save_brand_kit(body)
+            self._send_json(200, {"ok": True, **saved})
             return
         if path == "/api/branding":
             body = self._read_json_body()

@@ -1046,6 +1046,51 @@
             <div class="card">
               <div class="card-head">
                 <div>
+                  <h2 class="card-title">🏷️ 当前工作区品牌知识库（Brand Kit） <span id="bk-status-badge" class="badge badge-warn">未配置</span></h2>
+                  <p class="card-sub">按品牌工作区独立隔离；配置后将在「创作台」生成三端内容与 BYOK API 直出时自动注入品牌调性与产品卖点</p>
+                </div>
+              </div>
+              <div class="form-stack">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label>品牌名称</label>
+                    <input id="bk-brand-name" class="text-input" type="text" placeholder="如 AeroBrew / 植萃研究所" />
+                  </div>
+                  <div class="form-field">
+                    <label>所属行业 / 赛道</label>
+                    <input id="bk-industry" class="text-input" type="text" placeholder="如 跨境户外硬件 / 护肤个护 / AI SaaS" />
+                  </div>
+                  <div class="form-field">
+                    <label>目标受众画像</label>
+                    <input id="bk-audience" class="text-input" type="text" placeholder="如 25-35 岁注重效率的职场人与独立开发者" />
+                  </div>
+                  <div class="form-field">
+                    <label>默认互动引导 (CTA)</label>
+                    <input id="bk-cta" class="text-input" type="text" placeholder="如 评论区聊聊你平时怎么用" />
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label>品牌语气与调性 (Brand Voice)</label>
+                  <input id="bk-voice" class="text-input" type="text" placeholder="如 克制专业、真实数据实测导向、拒绝夸大营销" />
+                </div>
+                <div class="form-field">
+                  <label>核心产品卖点与真实参数 (Product Facts)</label>
+                  <textarea id="bk-facts" class="textarea-input" rows="3" placeholder="输入核心卖点、实测数据、差异化优势，将自动注入创作台提示词..."></textarea>
+                </div>
+                <div class="form-field">
+                  <label>品牌专属禁用表述 (Forbidden Claims)</label>
+                  <input id="bk-forbidden" class="text-input" type="text" placeholder="如 全网第一、100%有效、绝对安全" />
+                </div>
+                <div class="form-actions">
+                  <span class="text-muted">随工作区脱敏备份 ZIP 自动导出与恢复</span>
+                  <button id="btn-bk-save" class="btn btn-primary" type="button">💾 保存 Brand Kit</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
                   <h2 class="card-title">多渠道推送中心（安全脱敏展示）</h2>
                   <p class="card-sub">接口绝不暴露真实 Webhook 与 Token，密钥配置在 gitignored 的 accounts.local.yaml 或环境变量</p>
                 </div>
