@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.16.0] - 2026-12-12
+- **Calendar Week & Agenda Workflows**: Added `月视图` / `周视图` / `议程视图` view switcher in the Content Calendar while preserving the existing month grid and per-item inline editing. Highlighted overdue scheduled items (`status=scheduled` with date before today) across all three views and grouped the Agenda view into Overdue, Upcoming 7 Days, and Draft/Unassigned queues.
+- **Confirmed Batch Date Shifts (`state_db.batch_shift_calendar_dates`, `POST /api/calendar/batch-shift`)**: Added multi-select checkboxes + one-click `🔴 选中逾期排期` + mandatory `dry_run` Before → After preview summary before applying atomic date shifts (automatically skipping already-published items).
+
 ## [1.15.0] - 2026-12-12
 - **Read-Only Workspace Health Overview (`workspaces.get_portfolio_health`)**: Upgraded `/api/workspaces/summary` and the Overview portfolio table to report per-workspace `draft_count`, `upcoming_count`, `overdue_count`, `pending_approvals`, `pending_publish_jobs`, `last_activity`, `brand_kit_ready`, and clickable warning pills that switch workspaces and jump directly to the relevant tab (`calendar` / `studio` / `settings`) — querying each workspace strictly read-only (`mode=ro`) without switching active state.
 - **Per-Workspace Brand Kit (`brand_kit.json`, `/api/brand-kit`)**: Added isolated brand knowledge storage (brand name, industry, audience, voice, product facts, forbidden claims, CTA) included in sanitized workspace ZIP backups/restores, with automatic prompt injection into Creator Studio (`router.build_multiplatform_brief` & BYOK API generation) and a dedicated Brand Kit editor in Settings.

@@ -1183,5 +1183,42 @@ class TestWorkspaceHealthAndBrandKit(unittest.TestCase):
                 router.TASKS_DIR = orig_tasks
 
 
+class TestCalendarBatchShift(unittest.TestCase):
+    def test_batch_shift_dry_run_apply_and_skip_published(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "cal.db"
+            s1 = state_db.schedule_content_item(
+                platform="xiaohongshu", title="Shift Me 1", scheduled_date="2026-12-10", db_path=db_path
+            )
+            s2 = state_db.schedule_content_item(
+                platform="x", title="Shift Me 2", scheduled_date="2026-12-11", db_path=db_path
+            )
+            state_db.mark_published(
+                platform="douyin", external_id="dy_pub_1", title="Already Published", db_path=db_path
+            )
+            items = state_db.list_calendar_items(db_path=db_path)
+            pub_item = next(it for it in items if it["status"] == "published")
+
+            ids = [s1["id"], s2["id"], pub_item["id"]]
+            preview = state_db.batch_shift_calendar_dates(ids, 3, dry_run=True, db_path=db_path)
+            self.assertTrue(preview["dry_run"])
+            self.assertEqual(preview["shifted_count"], 2)
+            self.assertEqual(len(preview["skipped"]), 1)
+            self.assertEqual(preview["changes"][0]["before_date"], "2026-12-10")
+            self.assertEqual(preview["changes"][0]["after_date"], "2026-12-13")
+
+            # Verify dry_run did not mutate DB
+            before_items = {it["id"]: it["date_key"] for it in state_db.list_calendar_items(db_path=db_path)}
+            self.assertEqual(before_items[s1["id"]], "2026-12-10")
+
+            # Apply live shift
+            applied = state_db.batch_shift_calendar_dates(ids, 3, dry_run=False, db_path=db_path)
+            self.assertFalse(applied["dry_run"])
+            self.assertEqual(applied["shifted_count"], 2)
+            after_items = {it["id"]: it["date_key"] for it in state_db.list_calendar_items(db_path=db_path)}
+            self.assertEqual(after_items[s1["id"]], "2026-12-13")
+            self.assertEqual(after_items[s2["id"]], "2026-12-14")
+
+
 if __name__ == "__main__":
     unittest.main()

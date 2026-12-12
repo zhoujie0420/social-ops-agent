@@ -858,6 +858,82 @@ def delete_content_item(item_id: int, db_path: Path | None = None) -> bool:
         conn.close()
 
 
+def batch_shift_calendar_dates(
+    item_ids: list[int],
+    delta_days: int,
+    *,
+    dry_run: bool = False,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Preview or apply a batch date shift to scheduled/draft calendar items.
+
+    Published items are never shifted and are reported in `skipped`.
+    """
+    delta = int(delta_days)
+    if delta == 0 or delta < -60 or delta > 60:
+        raise ValueError("delta_days must be a non-zero integer between -60 and 60")
+    clean_ids = sorted({int(x) for x in (item_ids or []) if str(x).isdigit()})
+    if not clean_ids:
+        raise ValueError("No valid item_ids selected")
+
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    changes: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+
+    conn = _connect(db_path)
+    try:
+        placeholders = ",".join("?" for _ in clean_ids)
+        rows = conn.execute(
+            f"SELECT id, platform, title, status, published_at, updated_at FROM content_items WHERE id IN ({placeholders}) ORDER BY published_at ASC, id ASC",
+            clean_ids,
+        ).fetchall()
+        for r in rows:
+            st = str(r["status"] or "").lower()
+            if st == "published":
+                skipped.append({"id": r["id"], "title": r["title"], "reason": "already_published"})
+                continue
+            dk = _extract_date_key(r["published_at"], r["updated_at"])
+            if not dk:
+                skipped.append({"id": r["id"], "title": r["title"], "reason": "missing_date"})
+                continue
+            try:
+                base_dt = datetime.strptime(dk, "%Y-%m-%d")
+            except ValueError:
+                skipped.append({"id": r["id"], "title": r["title"], "reason": "invalid_date"})
+                continue
+            new_dk = (base_dt + timedelta(days=delta)).strftime("%Y-%m-%d")
+            old_pub = str(r["published_at"] or "")
+            new_pub = f"{new_dk}{old_pub[10:]}" if len(old_pub) > 10 and old_pub[:10] == dk else new_dk
+            changes.append(
+                {
+                    "id": r["id"],
+                    "platform": r["platform"],
+                    "title": r["title"] or "",
+                    "status": st,
+                    "before_date": dk,
+                    "after_date": new_dk,
+                }
+            )
+            if not dry_run:
+                conn.execute(
+                    "UPDATE content_items SET published_at = ?, updated_at = ? WHERE id = ?",
+                    (new_pub, now, r["id"]),
+                )
+        if not dry_run:
+            conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "delta_days": delta,
+        "shifted_count": len(changes),
+        "changes": changes,
+        "skipped": skipped,
+    }
+
+
 def log_notification_delivery(
     channel: str,
     title: str,

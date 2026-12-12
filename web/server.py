@@ -1756,6 +1756,20 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True})
             except (TypeError, ValueError) as exc:
                 self._send_json(400, {"error": str(exc)})
+        elif path == "/api/calendar/batch-shift":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                res = state_db.batch_shift_calendar_dates(
+                    item_ids=body.get("item_ids") or [],
+                    delta_days=int(body.get("delta_days") or 0),
+                    dry_run=bool(body.get("dry_run")),
+                )
+                self._send_json(200, res)
+            except (TypeError, ValueError) as exc:
+                self._send_json(400, {"error": str(exc)})
         elif path == "/api/studio/x/render":
             body = self._read_json_body()
             if body is None:

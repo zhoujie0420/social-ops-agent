@@ -27,7 +27,11 @@ const state = {
   presets: [],
   calendar: null,
   calMonth: new Date().toISOString().slice(0, 7),
+  calView: "month",
+  calWeekOffset: 0,
   calPlat: "all",
+  calSelectedIds: [],
+  calShiftPreview: null,
   tasks: [],
   currentTask: null,
   selectedEp: null,
@@ -2736,11 +2740,14 @@ function renderCalendar() {
     const isOutside = cellDate.getMonth() !== mo - 1;
     const isToday = dk === todayStr;
     const dayItems = byDate[dk] || [];
-    const chips = dayItems.slice(0, 3).map((it) => `
-      <div class="cal-chip chip-${esc(it.platform)}" data-id="${it.id}" title="${esc(it.title)} (${esc(it.status)}) — 点击编辑">
-        <span class="cal-dot dot-${esc(it.status || "draft")}"></span>${esc(it.title)}
+    const chips = dayItems.slice(0, 3).map((it) => {
+      const isOverdue = it.status === "scheduled" && dk < todayStr;
+      return `
+      <div class="cal-chip chip-${esc(it.platform)}${isOverdue ? " is-overdue" : ""}" data-id="${it.id}" title="${esc(it.title)} (${esc(it.status)}${isOverdue ? " · 已逾期" : ""}) — 点击编辑">
+        <span class="cal-dot dot-${esc(it.status || "draft")}"></span>${isOverdue ? "⚠ " : ""}${esc(it.title)}
       </div>
-    `).join("") + (dayItems.length > 3 ? `<div class="text-muted" style="font-size:10px;">+${dayItems.length - 3} 更多</div>` : "");
+    `;
+    }).join("") + (dayItems.length > 3 ? `<div class="text-muted" style="font-size:10px;">+${dayItems.length - 3} 更多</div>` : "");
     cells.push(`
       <div class="cal-cell${isOutside ? " is-outside" : ""}${isToday ? " is-today" : ""}" data-date="${dk}" title="点击添加 ${dk} 排期">
         <div class="cal-day-num"><span>${cellDate.getDate()}</span><span>${dayItems.length ? `${dayItems.length}条` : ""}</span></div>
@@ -2748,11 +2755,82 @@ function renderCalendar() {
       </div>
     `);
   }
-  document.getElementById("cal-grid").innerHTML = dows + cells.join("");
+  const monthGrid = document.getElementById("cal-grid");
+  const weekGrid = document.getElementById("cal-week-grid");
+  const agendaWrap = document.getElementById("cal-agenda-wrap");
+  monthGrid.innerHTML = dows + cells.join("");
 
-  document.getElementById("cal-table-body").innerHTML = items.map((it) => `
+  // Week View (7 days from Monday of current/offset week)
+  const refNow = new Date();
+  const mondayShift = (refNow.getDay() + 6) % 7;
+  const weekStart = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate() - mondayShift + (state.calWeekOffset || 0) * 7);
+  const weekDays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  const weekCols = [];
+  for (let d = 0; d < 7; d++) {
+    const dt = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + d);
+    const dk = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    const dayItems = byDate[dk] || [];
+    const chips = dayItems.map((it) => {
+      const isOverdue = it.status === "scheduled" && dk < todayStr;
+      return `<div class="cal-chip chip-${esc(it.platform)}${isOverdue ? " is-overdue" : ""}" data-id="${it.id}" style="margin-top:6px;">
+        <span class="cal-dot dot-${esc(it.status || "draft")}"></span>${isOverdue ? "⚠ " : ""}${esc(it.title)}
+      </div>`;
+    }).join("") || `<div class="text-muted" style="font-size:11px;margin-top:10px;">点击新增排期</div>`;
+    weekCols.push(`
+      <div class="cal-week-col${dk === todayStr ? " is-today" : ""}" data-date="${dk}">
+        <div class="cal-day-num"><strong>${weekDays[d]} ${dk.slice(5)}</strong><span>${dayItems.length ? `${dayItems.length}条` : ""}</span></div>
+        ${chips}
+      </div>
+    `);
+  }
+  if (weekGrid) weekGrid.innerHTML = weekCols.join("");
+
+  // Agenda View (Overdue -> Upcoming 7d -> Draft/Unassigned)
+  if (agendaWrap) {
+    const plus7 = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate() + 7).toISOString().slice(0, 10);
+    const overdueItems = items.filter((it) => it.status === "scheduled" && it.date_key && it.date_key < todayStr);
+    const nearItems = items.filter((it) => it.status === "scheduled" && it.date_key && it.date_key >= todayStr && it.date_key <= plus7);
+    const draftItems = items.filter((it) => it.status === "draft" || !it.date_key);
+    const renderAgendaGroup = (title, badgeCls, list, emptyMsg) => `
+      <div class="cal-agenda-group">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong>${title}</strong>
+          <span class="badge ${badgeCls}">${list.length} 条</span>
+        </div>
+        ${list.length ? list.map((it) => `
+          <div class="cal-agenda-row">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <input type="checkbox" class="cal-row-check" data-id="${it.id}" ${state.calSelectedIds.includes(Number(it.id)) ? "checked" : ""} />
+              <span class="badge chip-${esc(it.platform)}">${esc(it.platform)}</span>
+              <code>${esc(it.date_key || "未定日期")}</code>
+              <strong>${esc(it.title || "")}</strong>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-ghost cal-act-edit" data-id="${it.id}">✏️ 编辑</button>
+              ${it.status !== "published" ? `<button class="btn btn-ghost cal-act-pub" data-id="${it.id}">✅ 已发布</button>` : ""}
+            </div>
+          </div>
+        `).join("") : `<div class="text-muted" style="font-size:12px;">${emptyMsg}</div>`}
+      </div>
+    `;
+    agendaWrap.innerHTML =
+      renderAgendaGroup("🔴 已逾期排期（建议优先处理或批量顺延）", overdueItems.length ? "badge-err" : "badge-ok", overdueItems, "暂无逾期排期") +
+      renderAgendaGroup("🟡 今日与未来 7 天执行清单", "badge-warn", nearItems, "未来 7 天暂无待发排期") +
+      renderAgendaGroup("📝 草稿与未定日期条目", "badge-info", draftItems, "暂无未排期草稿");
+  }
+
+  monthGrid.classList.toggle("hidden", state.calView !== "month");
+  weekGrid?.classList.toggle("hidden", state.calView !== "week");
+  agendaWrap?.classList.toggle("hidden", state.calView !== "agenda");
+
+  document.getElementById("cal-table-body").innerHTML = items.map((it) => {
+    const isOverdue = it.status === "scheduled" && it.date_key && it.date_key < todayStr;
+    const canSelect = it.status !== "published";
+    const checked = state.calSelectedIds.includes(Number(it.id));
+    return `
     <tr>
-      <td>${esc(it.date_key || it.published_at || "-")}</td>
+      <td>${canSelect ? `<input type="checkbox" class="cal-row-check" data-id="${it.id}" ${checked ? "checked" : ""} />` : ""}</td>
+      <td>${esc(it.date_key || it.published_at || "-")} ${isOverdue ? '<span class="badge badge-err">逾期</span>' : ""}</td>
       <td><span class="badge chip-${esc(it.platform)}">${esc(it.platform)}</span></td>
       <td><span class="badge ${it.status === "published" ? "badge-ok" : it.status === "scheduled" ? "badge-warn" : ""}">${esc(it.status || "-")}</span></td>
       <td><code>${esc(it.format_id || "-")}</code></td>
@@ -2766,7 +2844,8 @@ function renderCalendar() {
         </div>
       </td>
     </tr>
-  `).join("") || `<tr><td colspan="7" class="text-muted">本月暂无记录，可点击日历格或右上角「新增排期」添加</td></tr>`;
+  `;
+  }).join("") || `<tr><td colspan="8" class="text-muted">本月暂无记录，可点击日历格或右上角「新增排期」添加</td></tr>`;
 }
 
 function openCalendarEditForm(itemId) {
@@ -2833,8 +2912,150 @@ document.getElementById("btn-cal-edit-save")?.addEventListener("click", async ()
   }
 });
 
-document.getElementById("btn-cal-prev").addEventListener("click", () => shiftCalMonth(-1));
-document.getElementById("btn-cal-next").addEventListener("click", () => shiftCalMonth(1));
+document.getElementById("btn-cal-prev").addEventListener("click", () => {
+  if (state.calView === "week") {
+    state.calWeekOffset -= 1;
+    renderCalendar();
+  } else {
+    shiftCalMonth(-1);
+  }
+});
+document.getElementById("btn-cal-next").addEventListener("click", () => {
+  if (state.calView === "week") {
+    state.calWeekOffset += 1;
+    renderCalendar();
+  } else {
+    shiftCalMonth(1);
+  }
+});
+
+document.getElementById("cal-view-pills")?.addEventListener("click", (e) => {
+  const pill = e.target.closest(".pill");
+  if (!pill) return;
+  state.calView = pill.dataset.calview || "month";
+  document.querySelectorAll("#cal-view-pills .pill").forEach((p) => p.classList.toggle("active", p === pill));
+  renderCalendar();
+});
+
+document.getElementById("cal-week-grid")?.addEventListener("click", (e) => {
+  const chip = e.target.closest(".cal-chip");
+  if (chip && chip.dataset.id) {
+    openCalendarEditForm(Number(chip.dataset.id));
+    return;
+  }
+  const col = e.target.closest(".cal-week-col");
+  if (col && col.dataset.date) {
+    document.getElementById("cal-add-date").value = col.dataset.date;
+    document.getElementById("cal-add-form").classList.remove("hidden");
+    document.getElementById("cal-add-title").focus();
+  }
+});
+
+document.getElementById("cal-agenda-wrap")?.addEventListener("click", async (e) => {
+  const editBtn = e.target.closest(".cal-act-edit");
+  if (editBtn) return openCalendarEditForm(Number(editBtn.dataset.id));
+  const pubBtn = e.target.closest(".cal-act-pub");
+  if (pubBtn) {
+    try {
+      await api("/api/calendar/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: Number(pubBtn.dataset.id), status: "published" }),
+      });
+      await loadAll();
+      showToast("✅ 已更新为已发布");
+    } catch (err) {
+      showToast(`更新失败：${err.message}`);
+    }
+  }
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "cal-select-all") {
+    const checked = e.target.checked;
+    const eligible = (state.calendar?.items || []).filter((it) => it.status !== "published").map((it) => Number(it.id));
+    state.calSelectedIds = checked ? eligible : [];
+    renderCalendar();
+    return;
+  }
+  if (e.target.classList?.contains("cal-row-check")) {
+    const id = Number(e.target.dataset.id);
+    if (e.target.checked) {
+      if (!state.calSelectedIds.includes(id)) state.calSelectedIds.push(id);
+    } else {
+      state.calSelectedIds = state.calSelectedIds.filter((x) => x !== id);
+    }
+  }
+});
+
+document.getElementById("btn-cal-select-overdue")?.addEventListener("click", () => {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  state.calSelectedIds = (state.calendar?.items || [])
+    .filter((it) => it.status === "scheduled" && it.date_key && it.date_key < todayStr)
+    .map((it) => Number(it.id));
+  renderCalendar();
+  showToast(state.calSelectedIds.length ? `已选中 ${state.calSelectedIds.length} 条逾期排期` : "当前月份无逾期排期");
+});
+
+document.getElementById("btn-cal-shift-preview")?.addEventListener("click", async () => {
+  const delta = Number(document.getElementById("cal-shift-days")?.value || 0);
+  if (!state.calSelectedIds.length) return showToast("请先勾选至少一条未发布排期（或点「选中逾期排期」）");
+  if (!delta) return showToast("请输入非 0 的顺延天数（如 +1 或 +3）");
+  try {
+    const res = await api("/api/calendar/batch-shift", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item_ids: state.calSelectedIds, delta_days: delta, dry_run: true }),
+    });
+    state.calShiftPreview = { item_ids: [...state.calSelectedIds], delta_days: delta, changes: res.changes || [] };
+    const box = document.getElementById("cal-shift-preview");
+    if (!box) return;
+    const rowsHtml = (res.changes || [])
+      .map((c) => `<li><strong>${esc(c.title)}</strong>（${esc(c.platform)}）：<code>${esc(c.before_date)}</code> → <code>${esc(c.after_date)}</code></li>`)
+      .join("");
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong>📅 批量改期预览（共 ${res.shifted_count} 条，偏移 ${delta > 0 ? "+" : ""}${delta} 天）</strong>
+        <div class="btn-row">
+          <button id="btn-cal-shift-confirm" class="btn btn-primary" type="button">✅ 确认执行顺延</button>
+          <button id="btn-cal-shift-cancel" class="btn btn-ghost" type="button">取消</button>
+        </div>
+      </div>
+      <ul style="margin:8px 0 0 18px;font-size:12px;">${rowsHtml || "<li>无符合条件的可顺延条目</li>"}</ul>
+    `;
+    box.classList.remove("hidden");
+  } catch (err) {
+    showToast(`预览失败：${err.message}`);
+  }
+});
+
+document.getElementById("cal-shift-preview")?.addEventListener("click", async (e) => {
+  if (e.target.closest("#btn-cal-shift-cancel")) {
+    state.calShiftPreview = null;
+    document.getElementById("cal-shift-preview")?.classList.add("hidden");
+    return;
+  }
+  if (e.target.closest("#btn-cal-shift-confirm") && state.calShiftPreview) {
+    try {
+      const res = await api("/api/calendar/batch-shift", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          item_ids: state.calShiftPreview.item_ids,
+          delta_days: state.calShiftPreview.delta_days,
+          dry_run: false,
+        }),
+      });
+      state.calShiftPreview = null;
+      state.calSelectedIds = [];
+      document.getElementById("cal-shift-preview")?.classList.add("hidden");
+      await loadAll();
+      showToast(`✅ 已批量顺延 ${res.shifted_count} 条排期`);
+    } catch (err) {
+      showToast(`执行失败：${err.message}`);
+    }
+  }
+});
 document.getElementById("cal-export-month-only")?.addEventListener("change", () => renderCalendar());
 document.getElementById("cal-filter-pills").addEventListener("click", (e) => {
   const pill = e.target.closest(".pill");

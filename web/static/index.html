@@ -718,6 +718,11 @@
                 <p class="card-sub" id="cal-cadence-note">默认节奏：抖音 09:00 日更 · 小红书 19:30 日更 · X 10:00/22:00 零写入雷达</p>
               </div>
               <div class="btn-row">
+                <div class="pill-group" id="cal-view-pills">
+                  <button class="pill active" data-calview="month">月视图</button>
+                  <button class="pill" data-calview="week">周视图</button>
+                  <button class="pill" data-calview="agenda">议程视图</button>
+                </div>
                 <button id="btn-cal-prev" class="btn btn-ghost">‹ 上月</button>
                 <span id="cal-month-label" class="badge badge-info">2026-12</span>
                 <button id="btn-cal-next" class="btn btn-ghost">下月 ›</button>
@@ -773,15 +778,23 @@
             </div>
 
             <div id="cal-grid" class="cal-grid"></div>
+            <div id="cal-week-grid" class="cal-week-grid hidden"></div>
+            <div id="cal-agenda-wrap" class="cal-agenda-wrap hidden"></div>
           </div>
 
           <div class="card">
             <div class="card-head">
               <div>
                 <h2 class="card-title">本月发布与排期明细台账</h2>
-                <p class="card-sub">点击日历格可快速排期，点击条目「✏️ 编辑」可在线改期、修改状态或补录数据，并与上方 Markdown / CSV 报表同步</p>
+                <p class="card-sub">点击日历格可快速排期，点击条目「✏️ 编辑」可在线改期、修改状态或补录数据；支持勾选批量顺延排期</p>
+              </div>
+              <div id="cal-batch-bar" class="btn-row">
+                <button id="btn-cal-select-overdue" class="btn btn-ghost" type="button">🔴 选中逾期排期</button>
+                <input id="cal-shift-days" class="text-input" type="number" value="1" min="-60" max="60" style="width:72px;" title="顺延天数（正数推后，负数提前）" />
+                <button id="btn-cal-shift-preview" class="btn btn-secondary" type="button">📅 预览批量改期</button>
               </div>
             </div>
+            <div id="cal-shift-preview" class="banner banner-warn hidden" style="margin-bottom:14px;"></div>
             <div id="cal-edit-form" class="banner banner-info hidden" style="margin-bottom:14px;">
               <input id="cal-edit-id" type="hidden" />
               <div class="form-grid-4">
@@ -836,6 +849,7 @@
               <table class="data-table">
                 <thead>
                   <tr>
+                    <th style="width:32px;"><input id="cal-select-all" type="checkbox" title="全选未发布排期" /></th>
                     <th>日期</th>
                     <th>平台</th>
                     <th>状态</th>
