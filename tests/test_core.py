@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import guardrails, mcp_server, notifier, publisher, renderer, router, state_db, workspaces  # noqa: E402
+from core import auth, branding, guardrails, mcp_server, notifier, publisher, renderer, router, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -1013,6 +1013,90 @@ class TestServerPublisherPipeline(unittest.TestCase):
                 state_db.RUNTIME_DIR = orig_rt
                 state_db.DEFAULT_DB_PATH = orig_db
                 notifier.LOCAL_CONFIG_PATH = orig_cfg
+
+
+class TestAuthRBACApprovalAndBranding(unittest.TestCase):
+    def test_password_hash_session_token_and_rbac(self) -> None:
+        h = auth.hash_password("s3cr3t-pass!")
+        self.assertTrue(auth.verify_password("s3cr3t-pass!", h))
+        self.assertFalse(auth.verify_password("wrong", h))
+
+        with tempfile.TemporaryDirectory() as td:
+            orig_sec = auth.SESSION_SECRET_PATH
+            try:
+                auth.SESSION_SECRET_PATH = Path(td) / ".session_secret"
+                tok = auth.create_session_token("ops_user", "operator")
+                parsed = auth.verify_session_token(tok)
+                self.assertIsNotNone(parsed)
+                self.assertEqual(parsed["username"], "ops_user")
+                self.assertEqual(parsed["role"], "operator")
+                # Tampered signature rejected
+                self.assertIsNone(auth.verify_session_token(tok + "x"))
+            finally:
+                auth.SESSION_SECRET_PATH = orig_sec
+
+        # RBAC matrix
+        self.assertTrue(auth.check_permission("admin", "POST", "/api/approvals/decide"))
+        self.assertTrue(auth.check_permission("admin", "POST", "/api/branding"))
+        self.assertTrue(auth.check_permission("operator", "PUT", "/api/studio/x/draft"))
+        self.assertTrue(auth.check_permission("operator", "POST", "/api/approvals/submit"))
+        self.assertFalse(auth.check_permission("operator", "POST", "/api/approvals/decide"))
+        self.assertFalse(auth.check_permission("operator", "POST", "/api/publish/config"))
+        self.assertFalse(auth.check_permission("operator", "POST", "/api/workspaces/delete"))
+        self.assertTrue(auth.check_permission("viewer", "GET", "/api/overview"))
+        self.assertFalse(auth.check_permission("viewer", "PUT", "/api/studio/x/draft"))
+        self.assertFalse(auth.check_permission("viewer", "POST", "/api/approvals/submit"))
+
+    def test_approvals_and_whitelabel_branding(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "state.db"
+            brand_path = Path(td) / "branding.local.yaml"
+            orig_brand = branding.BRANDING_CONFIG_PATH
+            try:
+                branding.BRANDING_CONFIG_PATH = brand_path
+                saved = branding.save_branding(
+                    {
+                        "brand_name": "Starlight Agency OS",
+                        "brand_tagline": "MCN Matrix Workbench",
+                        "accent_color": "#0ea5e9",
+                        "report_footer": "Confidential · Starlight Agency",
+                    },
+                    path=brand_path,
+                )
+                self.assertEqual(saved["brand_name"], "Starlight Agency OS")
+                self.assertEqual(saved["accent_color"], "#0ea5e9")
+
+                _, _, md = state_db.export_report(fmt="md", db_path=db_path)
+                self.assertIn("# Starlight Agency OS", md)
+                self.assertIn("Confidential · Starlight Agency", md)
+
+                with self.assertRaises(ValueError):
+                    branding.save_branding({"accent_color": "not-a-hex"}, path=brand_path)
+
+                r1 = state_db.set_approval_status(
+                    platform="xiaohongshu",
+                    target_key="current",
+                    status="in_review",
+                    title="测试标题",
+                    submitted_by="ops_lily",
+                    comment="请主管审核",
+                    db_path=db_path,
+                )
+                self.assertEqual(r1["status"], "in_review")
+
+                r2 = state_db.set_approval_status(
+                    platform="xiaohongshu",
+                    target_key="current",
+                    status="approved",
+                    reviewed_by="admin",
+                    comment="通过",
+                    db_path=db_path,
+                )
+                self.assertEqual(r2["status"], "approved")
+                self.assertEqual(r2["submitted_by"], "ops_lily")
+                self.assertEqual(r2["reviewed_by"], "admin")
+            finally:
+                branding.BRANDING_CONFIG_PATH = orig_brand
 
 
 if __name__ == "__main__":

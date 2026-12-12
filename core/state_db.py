@@ -99,6 +99,19 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             published_at TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_publish_jobs_status ON publish_jobs(status, platform);
+
+        CREATE TABLE IF NOT EXISTS approval_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            platform TEXT NOT NULL,
+            target_key TEXT NOT NULL DEFAULT 'current',
+            title TEXT,
+            status TEXT NOT NULL DEFAULT 'draft',
+            submitted_by TEXT,
+            reviewed_by TEXT,
+            comment TEXT,
+            updated_at TEXT NOT NULL,
+            UNIQUE(platform, target_key)
+        );
         """
     )
     conn.commit()
@@ -974,9 +987,14 @@ def export_report(
         st["likes"] += int(it.get("likes") or 0)
         st["saves"] += int(it.get("saves") or 0)
 
+    from core import branding as _branding
+
+    brand_cfg = _branding.load_branding()
+    brand_title = brand_cfg.get("brand_name") or "Social Ops Agent"
+    brand_footer = brand_cfg.get("report_footer") or ""
     range_label = f"{start_date or '...'} to {end_date or '...'}" if (start_date or end_date) else "all dates"
     lines = [
-        "# Social Ops Agent · Multi-Platform Content & Attribution Report",
+        f"# {brand_title} · Multi-Platform Content & Attribution Report",
         "",
         f"- Generated: `{generated_at}`",
         f"- Scope: `{platform or 'all platforms'}` · Range: `{range_label}`",
@@ -1030,6 +1048,9 @@ def export_report(
             f"| {dk} | {it.get('platform', '')} | {it.get('status', '')} | `{it.get('format_id', '')}` | "
             f"{safe_title} | {int(it.get('views') or 0)} | {int(it.get('likes') or 0)} | {int(it.get('saves') or 0)} |"
         )
+
+    if brand_footer:
+        lines.extend(["", "---", f"*{brand_footer}*"])
 
     return "social-ops-report.md", "text/markdown; charset=utf-8", "\n".join(lines) + "\n"
 
@@ -1228,5 +1249,75 @@ def claim_next_edge_job(
     except Exception:
         conn.rollback()
         raise
+    finally:
+        conn.close()
+
+
+def set_approval_status(
+    *,
+    platform: str,
+    target_key: str = "current",
+    status: str,
+    title: str = "",
+    submitted_by: str | None = None,
+    reviewed_by: str | None = None,
+    comment: str = "",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    if platform not in ("x", "xiaohongshu", "douyin"):
+        raise ValueError(f"Unsupported platform: {platform}")
+    if status not in ("draft", "in_review", "approved", "rejected"):
+        raise ValueError(f"Unsupported approval status: {status}")
+    clean_key = (target_key or "current").strip() or "current"
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        existing = conn.execute(
+            "SELECT * FROM approval_records WHERE platform = ? AND target_key = ?",
+            (platform, clean_key),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                """
+                UPDATE approval_records
+                SET title = COALESCE(NULLIF(?, ''), title),
+                    status = ?,
+                    submitted_by = COALESCE(?, submitted_by),
+                    reviewed_by = COALESCE(?, reviewed_by),
+                    comment = ?,
+                    updated_at = ?
+                WHERE platform = ? AND target_key = ?
+                """,
+                (title[:200], status, submitted_by, reviewed_by, comment[:400], now, platform, clean_key),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO approval_records (platform, target_key, title, status, submitted_by, reviewed_by, comment, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (platform, clean_key, title[:200], status, submitted_by or "", reviewed_by or "", comment[:400], now),
+            )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM approval_records WHERE platform = ? AND target_key = ?",
+            (platform, clean_key),
+        ).fetchone()
+        return dict(row)
+    finally:
+        conn.close()
+
+
+def list_approvals(platform: str | None = None, db_path: Path | None = None) -> list[dict[str, Any]]:
+    conn = _connect(db_path)
+    try:
+        if platform and platform in ("x", "xiaohongshu", "douyin"):
+            rows = conn.execute(
+                "SELECT * FROM approval_records WHERE platform = ? ORDER BY updated_at DESC",
+                (platform,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM approval_records ORDER BY updated_at DESC").fetchall()
+        return [dict(r) for r in rows]
     finally:
         conn.close()

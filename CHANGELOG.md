@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.14.0] - 2026-12-12
+- **Commercial Auth & 3-Role RBAC (`core/auth.py`)**: Added zero-dependency PBKDF2-SHA256 password hashing, HMAC-SHA256 signed `HttpOnly` session cookies (`soa_session`), and declarative 3-role RBAC (`admin`, `operator`, `viewer`) across all Workbench GET/POST/PUT routes; stays disabled by default for frictionless local single-user and `--demo` usage until `SOA_ADMIN_PASSWORD` or `config/users.local.yaml` is configured.
+- **Studio Draft Approval Workflow (`approval_records` in `core/state_db.py`)**: Added per-workspace draft approval state tracking (`draft` / `in_review` / `approved` / `rejected` with submitter, reviewer, and comment), `/api/approvals*` endpoints, and an inline Studio Approval Bar (`📨 提交审核` / `✅ 审核通过` / `↩ 驳回修改`).
+- **White-Label Branding (`core/branding.py`)**: Added live customizable brand name, tagline, accent color, logo URL, and Markdown report footer via `config/branding.local.yaml` / `SOA_BRAND_*` env vars, `/api/branding`, Settings UI, and [docs/COMMERCIAL_DEPLOYMENT.md](docs/COMMERCIAL_DEPLOYMENT.md).
+
 ## [1.13.0] - 2026-12-12
 - **Unified Server Publishing Pipeline (`core/publisher.py`, `publish_jobs` SQLite table)**: Added a guardrail-enforced server publishing queue supporting three production-safe delivery modes:
   - **X Official API v2 (`x_api_v2`)**: Pure-stdlib OAuth 1.0a HMAC-SHA1 signing, image upload (`media/upload.json`), `POST /2/tweets`, dry-run previewing, masked per-workspace credential storage/clearing in Settings, and automatic `state_db` attribution ingest on success.

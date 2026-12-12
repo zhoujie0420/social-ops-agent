@@ -19,6 +19,9 @@ const state = {
   studioDirty: { x: false, xiaohongshu: false, douyin: false },
   browserStatus: null,
   publishStatus: null,
+  authStatus: null,
+  branding: null,
+  approvals: [],
   templates: null,
   presets: [],
   calendar: null,
@@ -708,6 +711,7 @@ document.getElementById("studio-tabs").addEventListener("click", (e) => {
   state.studio = tab.dataset.studio;
   document.querySelectorAll("#studio-tabs .subtab").forEach((t) => t.classList.toggle("active", t === tab));
   document.querySelectorAll(".studio-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `studio-${state.studio}`));
+  renderApprovalBar();
 });
 
 function mediaSrc(url) {
@@ -942,6 +946,7 @@ function renderDouyinEpisode(epId) {
   document.getElementById("dy-beats-list").innerHTML = (ep.beats || []).map((b, idx) => renderBeatItemHtml(b, idx)).join("") || `<div class="empty-state">无分镜数据</div>`;
   updateDouyinDurationEstimate();
   refreshRecoveryBanner("douyin", epId);
+  renderApprovalBar();
 }
 
 document.getElementById("dy-beats-list").addEventListener("input", (e) => {
@@ -3227,7 +3232,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, approvalsData, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -3242,6 +3247,7 @@ async function loadAll() {
     api("/api/workspaces/summary").catch(() => ({ workspaces: [] })),
     api("/api/browser/status").catch(() => ({ available: false, active: false })),
     api("/api/publish/status").catch(() => ({ jobs: [], counts: {} })),
+    api("/api/approvals").catch(() => ({ approvals: [] })),
     api("/api/templates"),
     api("/api/presets"),
   ]);
@@ -3261,6 +3267,7 @@ async function loadAll() {
   state.workspaceSummary = wsSummary;
   state.browserStatus = browserStatus;
   state.publishStatus = publishStatus;
+  state.approvals = approvalsData.approvals || [];
   state.templates = tplData;
   state.presets = presetsData.presets || [];
 
@@ -3268,6 +3275,7 @@ async function loadAll() {
   renderWorkspaceSummary();
   renderBrowserStatus();
   renderPublishStatus();
+  renderApprovalBar();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();
@@ -3304,8 +3312,202 @@ document.getElementById("demo-profile-select")?.addEventListener("change", async
   }
 });
 
-initTheme();
-loadAll().catch((err) => showToast(`加载失败：${err.message}`));
+// Auth, RBAC, White-Label Branding & Draft Approvals
+function applyBranding(b) {
+  if (!b) return;
+  state.branding = b;
+  const name = b.brand_name || "Social Ops Agent";
+  const tagline = b.brand_tagline || "Multi-Platform Workbench";
+  document.title = `${name} · ${tagline}`;
+  const nameEl = document.getElementById("brand-name-text");
+  const subEl = document.getElementById("brand-sub-text");
+  const markEl = document.getElementById("brand-mark");
+  if (nameEl) nameEl.textContent = name;
+  if (subEl) subEl.textContent = tagline;
+  if (markEl) {
+    if (b.logo_url) {
+      markEl.innerHTML = `<img src="${esc(b.logo_url)}" alt="${esc(name)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;" />`;
+    } else {
+      markEl.textContent = name.slice(0, 2).toUpperCase();
+    }
+  }
+  if (b.accent_color) {
+    document.documentElement.style.setProperty("--primary", b.accent_color);
+  }
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = v || "";
+  };
+  setVal("wl-brand-name", b.brand_name);
+  setVal("wl-brand-tagline", b.brand_tagline);
+  setVal("wl-brand-accent", b.accent_color);
+  setVal("wl-brand-logo", b.logo_url);
+  setVal("wl-brand-footer", b.report_footer);
+}
+
+function renderAuthUI() {
+  const st = state.authStatus || { enabled: false, authenticated: true, user: { username: "local", role: "admin" } };
+  const overlay = document.getElementById("auth-login-overlay");
+  const pill = document.getElementById("auth-user-pill");
+  const logoutBtn = document.getElementById("btn-auth-logout");
+  if (overlay) overlay.classList.toggle("hidden", !st.enabled || st.authenticated);
+  if (pill && logoutBtn) {
+    const showUser = Boolean(st.enabled && st.authenticated && st.user);
+    pill.classList.toggle("hidden", !showUser);
+    logoutBtn.classList.toggle("hidden", !showUser);
+    if (showUser) {
+      const roleLabels = { admin: "管理员", operator: "运营", viewer: "只读客户" };
+      pill.textContent = `👤 ${st.user.username} · ${roleLabels[st.user.role] || st.user.role}`;
+    }
+  }
+}
+
+function renderApprovalBar() {
+  const plat = state.studio || "x";
+  const targetKey = plat === "douyin" ? (state.selectedEp || "current") : "current";
+  const rec = (state.approvals || []).find((a) => a.platform === plat && a.target_key === targetKey);
+  const badge = document.getElementById("approval-status-badge");
+  const meta = document.getElementById("approval-meta-text");
+  if (!badge || !meta) return;
+  const statusMap = {
+    draft: ["草稿 (draft)", "badge-info"],
+    in_review: ["待审核 (in_review)", "badge-warn"],
+    approved: ["已通过 (approved)", "badge-ok"],
+    rejected: ["已驳回 (rejected)", "badge-err"],
+  };
+  const [label, cls] = statusMap[rec?.status || "draft"] || statusMap.draft;
+  badge.textContent = label;
+  badge.className = `badge ${cls}`;
+  const parts = [];
+  if (rec?.submitted_by) parts.push(`提交人：${rec.submitted_by}`);
+  if (rec?.reviewed_by) parts.push(`审核人：${rec.reviewed_by}`);
+  if (rec?.comment) parts.push(`意见：${rec.comment}`);
+  meta.textContent = parts.join(" · ");
+
+  const role = state.authStatus?.user?.role || "admin";
+  const canSubmit = role === "admin" || role === "operator";
+  const canDecide = role === "admin";
+  document.getElementById("btn-approval-submit")?.classList.toggle("hidden", !canSubmit);
+  document.getElementById("btn-approval-approve")?.classList.toggle("hidden", !canDecide);
+  document.getElementById("btn-approval-reject")?.classList.toggle("hidden", !canDecide);
+}
+
+function activeStudioTitle() {
+  if (state.studio === "x") return document.getElementById("x-edit-headline")?.value.trim() || "X Draft";
+  if (state.studio === "xiaohongshu") return document.getElementById("xhs-edit-title")?.value.trim() || "XHS Draft";
+  return document.getElementById("dy-edit-title")?.value.trim() || state.selectedEp || "Douyin Draft";
+}
+
+document.getElementById("btn-approval-submit")?.addEventListener("click", async () => {
+  const plat = state.studio || "x";
+  const targetKey = plat === "douyin" ? (state.selectedEp || "current") : "current";
+  const comment = window.prompt("可选：给审核主管的备注（留空直接提交）：", "") ?? null;
+  if (comment === null) return;
+  try {
+    await api("/api/approvals/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: plat, target_key: targetKey, title: activeStudioTitle(), comment: comment.trim() }),
+    });
+    const res = await api("/api/approvals");
+    state.approvals = res.approvals || [];
+    renderApprovalBar();
+    showToast("📨 已提交主管审核");
+  } catch (err) {
+    showToast(`提交失败：${err.message}`);
+  }
+});
+
+async function decideApproval(decision) {
+  const plat = state.studio || "x";
+  const targetKey = plat === "douyin" ? (state.selectedEp || "current") : "current";
+  const promptMsg = decision === "approved" ? "可选：填写审核通过备注：" : "请填写驳回修改意见：";
+  const comment = window.prompt(promptMsg, "") ?? null;
+  if (comment === null) return;
+  try {
+    await api("/api/approvals/decide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: plat, target_key: targetKey, title: activeStudioTitle(), decision, comment: comment.trim() }),
+    });
+    const res = await api("/api/approvals");
+    state.approvals = res.approvals || [];
+    renderApprovalBar();
+    showToast(decision === "approved" ? "✅ 已审核通过" : "↩ 已驳回修改");
+  } catch (err) {
+    showToast(`审核失败：${err.message}`);
+  }
+}
+document.getElementById("btn-approval-approve")?.addEventListener("click", () => decideApproval("approved"));
+document.getElementById("btn-approval-reject")?.addEventListener("click", () => decideApproval("rejected"));
+
+document.getElementById("btn-wl-save")?.addEventListener("click", async () => {
+  try {
+    const res = await api("/api/branding", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        brand_name: document.getElementById("wl-brand-name")?.value || "",
+        brand_tagline: document.getElementById("wl-brand-tagline")?.value || "",
+        accent_color: document.getElementById("wl-brand-accent")?.value || "",
+        logo_url: document.getElementById("wl-brand-logo")?.value || "",
+        report_footer: document.getElementById("wl-brand-footer")?.value || "",
+      }),
+    });
+    applyBranding(res);
+    showToast("🎨 已更新白标品牌配置");
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+});
+
+document.getElementById("auth-login-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById("auth-login-error");
+  errEl?.classList.add("hidden");
+  try {
+    const res = await api("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("auth-username")?.value.trim() || "",
+        password: document.getElementById("auth-password")?.value || "",
+      }),
+    });
+    state.authStatus = { enabled: Boolean(res.enabled), authenticated: true, user: res.user };
+    renderAuthUI();
+    await loadAll();
+    showToast(`👋 欢迎回来，${res.user?.username || ""}`);
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || "登录失败";
+      errEl.classList.remove("hidden");
+    }
+  }
+});
+
+document.getElementById("btn-auth-logout")?.addEventListener("click", async () => {
+  await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+  state.authStatus = { enabled: true, authenticated: false, user: null };
+  renderAuthUI();
+  showToast("已退出登录");
+});
+
+async function bootstrapApp() {
+  initTheme();
+  const [brandCfg, authSt] = await Promise.all([
+    api("/api/branding").catch(() => null),
+    api("/api/auth/status").catch(() => ({ enabled: false, authenticated: true, user: { username: "local", role: "admin" } })),
+  ]);
+  applyBranding(brandCfg);
+  state.authStatus = authSt;
+  renderAuthUI();
+  if (!authSt.enabled || authSt.authenticated) {
+    await loadAll();
+  }
+}
+
+bootstrapApp().catch((err) => showToast(`加载失败：${err.message}`));
 
 // Server Publishing Queue & Channel Config
 function renderPublishStatus() {

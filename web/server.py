@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, demo_profiles, guardrails, notifier, publisher, remote_browser, renderer, router, state_db, workspaces  # noqa: E402
+from core import __version__, auth, branding, demo_profiles, guardrails, notifier, publisher, remote_browser, renderer, router, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -750,17 +750,46 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         ctype, _ = mimetypes.guess_type(str(target))
         self._serve_file_with_range(target, ctype or "application/octet-stream")
 
+    def _current_session(self) -> dict[str, Any] | None:
+        cookies = auth.parse_cookie_header(self.headers.get("Cookie"))
+        return auth.verify_session_token(cookies.get(auth.SESSION_COOKIE_NAME))
+
+    def _require_auth(self, method: str, path: str) -> dict[str, Any] | None:
+        if FORCE_DEMO_MODE or not auth.is_auth_enabled():
+            return {"username": "local", "role": "admin", "auth_enabled": False}
+        if path in auth.PUBLIC_PATHS or path.startswith("/api/publish/edge/") or (
+            path.startswith("/api/publish/jobs/") and "/artifact/" in path
+        ):
+            return {"username": "public", "role": "viewer", "auth_enabled": True}
+        sess = self._current_session()
+        if not sess:
+            self._send_json(401, {"error": "请先登录工作台", "auth_required": True})
+            return None
+        if not auth.check_permission(sess["role"], method, path):
+            self._send_json(403, {"error": f"当前角色 ({sess['role']}) 无权执行此操作"})
+            return None
+        return {**sess, "auth_enabled": True}
+
+    def _send_json_with_cookie(self, status: int, payload: dict[str, Any], cookie_val: str) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Set-Cookie", cookie_val)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
         if path in ("/", "/index.html"):
             self._handle_static("index.html")
-        elif path.startswith("/static/"):
+            return
+        if path.startswith("/static/"):
             self._handle_static(path[len("/static/"):])
-        elif path.startswith("/media/"):
-            self._handle_media(path[len("/media/"):])
-        elif path == "/health":
+            return
+        if path == "/health":
             self._send_json(
                 200,
                 {
@@ -768,8 +797,42 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "version": __version__,
                     "demo_mode": FORCE_DEMO_MODE,
                     "demo_profile": DEMO_PROFILE if FORCE_DEMO_MODE else None,
+                    "auth_enabled": (not FORCE_DEMO_MODE) and auth.is_auth_enabled(),
                 },
             )
+            return
+        if path == "/api/auth/status":
+            enabled = (not FORCE_DEMO_MODE) and auth.is_auth_enabled()
+            sess = self._current_session() if enabled else None
+            self._send_json(
+                200,
+                {
+                    "enabled": enabled,
+                    "authenticated": True if not enabled else bool(sess),
+                    "user": sess if enabled else {"username": "local", "role": "admin"},
+                },
+            )
+            return
+        if path == "/api/branding":
+            self._send_json(200, branding.load_branding())
+            return
+        if self._require_auth("GET", path) is None:
+            return
+        if path.startswith("/media/"):
+            self._handle_media(path[len("/media/"):])
+        elif path == "/api/approvals":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "approvals": [
+                            {"platform": "x", "target_key": "current", "title": "Macro Liquidity Card", "status": "approved", "submitted_by": "ops_lily", "reviewed_by": "admin", "comment": "文案与配图均符合规范", "updated_at": "2026-12-12T11:30:00+08:00"},
+                            {"platform": "xiaohongshu", "target_key": "current", "title": "下班后随手记录的一天", "status": "in_review", "submitted_by": "ops_lily", "reviewed_by": "", "comment": "待主管确认封面配色", "updated_at": "2026-12-12T15:10:00+08:00"},
+                        ]
+                    },
+                )
+            else:
+                self._send_json(200, {"approvals": state_db.list_approvals()})
         elif path == "/api/overview":
             self._send_json(200, _get_overview_payload())
         elif path == "/api/setup/status":
@@ -971,6 +1034,29 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         global DEMO_PROFILE
         path = urlparse(self.path).path
+        if path == "/api/auth/login":
+            if FORCE_DEMO_MODE or not auth.is_auth_enabled():
+                self._send_json(200, {"ok": True, "enabled": False, "user": {"username": "local", "role": "admin"}})
+                return
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            user = auth.authenticate(str(body.get("username") or ""), str(body.get("password") or ""))
+            if not user:
+                self._send_json(401, {"error": "用户名或密码错误"})
+                return
+            token = auth.create_session_token(user["username"], user["role"])
+            cookie = f"{auth.SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={auth.SESSION_TTL_SECONDS}"
+            self._send_json_with_cookie(200, {"ok": True, "enabled": True, "user": user}, cookie)
+            return
+        if path == "/api/auth/logout":
+            cookie = f"{auth.SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+            self._send_json_with_cookie(200, {"ok": True}, cookie)
+            return
+        session_user = self._require_auth("POST", path)
+        if session_user is None:
+            return
         if path in ("/api/browser/start", "/api/browser/stop"):
             if FORCE_DEMO_MODE:
                 self._send_json(403, {"error": "Remote browser is disabled in read-only Demo mode"})
@@ -1013,6 +1099,57 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/branding":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                updated = branding.save_branding(body)
+                self._send_json(200, {"ok": True, **updated})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/approvals/submit":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                rec = state_db.set_approval_status(
+                    platform=str(body.get("platform") or "").strip().lower(),
+                    target_key=str(body.get("target_key") or "current").strip() or "current",
+                    status="in_review",
+                    title=str(body.get("title") or ""),
+                    submitted_by=str(session_user.get("username") or "local"),
+                    comment=str(body.get("comment") or ""),
+                )
+                self._send_json(200, {"ok": True, "approval": rec})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/approvals/decide":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            decision = str(body.get("decision") or "").strip().lower()
+            if decision not in ("approved", "rejected"):
+                self._send_json(400, {"error": "decision must be 'approved' or 'rejected'"})
+                return
+            try:
+                rec = state_db.set_approval_status(
+                    platform=str(body.get("platform") or "").strip().lower(),
+                    target_key=str(body.get("target_key") or "current").strip() or "current",
+                    status=decision,
+                    title=str(body.get("title") or ""),
+                    reviewed_by=str(session_user.get("username") or "admin"),
+                    comment=str(body.get("comment") or ""),
+                )
+                self._send_json(200, {"ok": True, "approval": rec})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             return
         if path == "/api/publish/config":
             body = self._read_json_body()
@@ -1779,6 +1916,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
+        if self._require_auth("PUT", path) is None:
+            return
         if FORCE_DEMO_MODE:
             self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
             return

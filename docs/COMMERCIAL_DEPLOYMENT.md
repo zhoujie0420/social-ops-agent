@@ -1,0 +1,60 @@
+# Commercial Deployment Guide (Auth, RBAC & White-Label)
+
+`social-ops-agent` remains zero-config for single-user local usage, while supporting full **login authentication, 3-role RBAC, draft approvals, and white-label branding** for commercial agency / enterprise server deployments.
+
+## 1. Enabling Authentication & 3-Role RBAC
+
+Auth is **automatically enabled** when either `SOA_ADMIN_PASSWORD` is set or `config/users.local.yaml` exists.
+
+### Quick Start (Admin Bootstrap via Env)
+
+```bash
+export SOA_AUTH_ENABLED=true
+export SOA_ADMIN_USER=admin
+export SOA_ADMIN_PASSWORD="use-a-strong-password"
+export SOA_SESSION_SECRET="$(openssl rand -hex 32)"
+python3 core/agent_cli.py serve --host 127.0.0.1 --port 8787
+```
+
+### Multi-User Team Config (`config/users.local.yaml`, gitignored)
+
+Generate PBKDF2-SHA256 password hashes with Python stdlib:
+
+```bash
+python3 -c 'from core import auth; print(auth.hash_password("your-password"))'
+```
+
+Then place users in `config/users.local.yaml`:
+
+```yaml
+users:
+  admin:
+    role: admin
+    display_name: "运营主管"
+    password_hash: "pbkdf2_sha256$200000$<salt>$<hash>"
+  ops_lily:
+    role: operator
+    display_name: "内容运营 Lily"
+    password_hash: "pbkdf2_sha256$200000$<salt>$<hash>"
+  client_brand_a:
+    role: viewer
+    display_name: "甲方只读"
+    password_hash: "pbkdf2_sha256$200000$<salt>$<hash>"
+```
+
+### Role Matrix
+
+| Role | View & Export Reports | Edit Drafts / Render / Submit Review | Approve/Reject Reviews & Manage Secrets/Workspaces/Branding |
+|---|---|---|---|
+| `admin` | Yes | Yes | Yes |
+| `operator` | Yes | Yes | No (`403 Forbidden`) |
+| `viewer` | Yes | No (`403 Forbidden`) | No (`403 Forbidden`) |
+
+## 2. White-Label Branding
+
+Configure via **配置与风控 → 🎨 白标品牌定制** (saved to gitignored `config/branding.local.yaml`) or environment variables:
+- `SOA_BRAND_NAME`
+- `SOA_BRAND_TAGLINE`
+- `SOA_BRAND_ACCENT` (6-digit hex, e.g. `#0ea5e9`)
+- `SOA_BRAND_LOGO_URL`
+- `SOA_BRAND_FOOTER` (printed in exported Markdown client reports)
