@@ -1,0 +1,21 @@
+services:
+  social-ops-workbench:
+    env_file:
+      - .env
+    environment:
+      SOA_AUTH_ENABLED: "${SOA_AUTH_ENABLED:-true}"
+      SOA_RENDER_WORKERS: "${SOA_RENDER_WORKERS:-1}"
+      SOA_SCHEDULER_ENABLED: "${SOA_SCHEDULER_ENABLED:-true}"
+      SOA_SCHEDULER_INTERVAL: "${SOA_SCHEDULER_INTERVAL:-300}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  gateway:
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.25.0] - 2026-12-13
+- **Production Docker Overlay & Security Hardening**: Added [docker-compose.prod.yml](docker-compose.prod.yml) (log rotation, `.env` loading, auth/scheduler/render-worker defaults), [.env.example](.env.example), and hardened [infra/nginx.conf](infra/nginx.conf) with `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin`, and `client_max_body_size 40m`.
+- **Automated Multi-Workspace Backup CLI (`scripts/backup_workspaces.py`)**: Added a zero-dependency cron-ready backup script that exports sanitized ZIPs for every registered workspace into dated directories and automatically prunes expired backups (`--keep-days`).
+
 ## [1.24.0] - 2026-12-13
 - **Overseas Official OAuth 2.0 Publishing Adapters (`core/overseas_publishers.py`, `/api/publish/overseas/*`)**: Added pure-stdlib OAuth 2.0 publishing adapters for **TikTok Content Posting API** (Inbox Draft `PULL_FROM_URL`), **Instagram Graph API** (2-step Container Create → Media Publish for Reels/Images), and **YouTube Data API v3** (`#Shorts` auto-tagging + `private` safe-default resumable upload init), complete with plugin compliance enforcement, `dry_run` previewing, masked env-var readiness status, audit logging, and docs in [docs/SERVER_PUBLISHING.md](docs/SERVER_PUBLISHING.md).
 

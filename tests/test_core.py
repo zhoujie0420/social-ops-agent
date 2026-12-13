@@ -1609,5 +1609,41 @@ class TestOverseasPublishers(unittest.TestCase):
                     os.environ[k] = v
 
 
+class TestWorkspaceBackupScript(unittest.TestCase):
+    def test_backup_exports_all_workspaces_and_prunes_expired(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("backup_workspaces", str(REPO_ROOT / "scripts" / "backup_workspaces.py"))
+        mod = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            base_rt = Path(td) / "runtime"
+            out_dir = Path(td) / "backups"
+            old_dir = out_dir / "2026-11-01"
+            old_dir.mkdir(parents=True, exist_ok=True)
+            (old_dir / "old.zip").write_bytes(b"old")
+
+            orig_base = workspaces.BASE_RUNTIME_DIR
+            orig_reg = workspaces.REGISTRY_PATH
+            try:
+                workspaces.BASE_RUNTIME_DIR = base_rt
+                workspaces.REGISTRY_PATH = base_rt / "workspaces.json"
+                base_rt.mkdir(parents=True, exist_ok=True)
+                workspaces.create_workspace("brand-backup", "Brand Backup")
+
+                res = mod.run_backup(out_dir, keep_days=14, today="2026-12-13")
+                self.assertTrue(res["ok"])
+                self.assertEqual(len(res["exported"]), 2)
+                self.assertEqual(res["pruned"], ["2026-11-01"])
+                self.assertFalse(old_dir.exists())
+                for zp in res["exported"]:
+                    self.assertTrue(Path(zp).is_file())
+            finally:
+                workspaces.BASE_RUNTIME_DIR = orig_base
+                workspaces.REGISTRY_PATH = orig_reg
+
+
 if __name__ == "__main__":
     unittest.main()

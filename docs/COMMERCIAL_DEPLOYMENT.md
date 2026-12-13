@@ -69,3 +69,19 @@ python3 -c 'from core import licensing; print(licensing.issue_license_key(licens
 
 Activate it via **配置与风控 → 📜 商业授权与团队审计日志** (stored in gitignored `config/license.local.key`) or by setting `SOA_LICENSE_KEY`. Team approvals, publishing confirmations, and license activations are recorded in `audit_logs` and exportable at `GET /api/audit/export`.
 
+## 4. Production Docker Compose & Automated Backups
+
+```bash
+cp .env.example .env
+# Edit .env with strong SOA_ADMIN_PASSWORD, SOA_SESSION_SECRET, and optional API tokens
+
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Schedule daily sanitized backups for all workspaces (keeps 14 days by default):
+
+```bash
+30 3 * * * cd /opt/social-ops-agent && python3 scripts/backup_workspaces.py --out-dir ./backups --keep-days 14
+```
+
+
