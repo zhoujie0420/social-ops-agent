@@ -1872,6 +1872,87 @@ class TestWorkbenchRouteSecurityAndDomIntegrity(unittest.TestCase):
                 state_db.RUNTIME_DIR = orig_state_rt
                 state_db.DEFAULT_DB_PATH = orig_state_db
 
+    def test_overseas_media_candidates_and_douyin_adaptation_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            mp4_dir = rt / "douyin" / "drafts" / "ep_adapt" / "output"
+            mp4_dir.mkdir(parents=True, exist_ok=True)
+            (rt / "douyin" / "drafts" / "ep_adapt" / "episode.json").write_text(
+                json.dumps(
+                    {
+                        "publish": {"title": "AI 实测拆解：30秒自动出片 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划"},
+                        "beats": [
+                            {"headline": "痛点", "narration": "手动剪辑太耗时"},
+                            {"headline": "方案", "narration": "用 Remotion 一次出片"},
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            (mp4_dir / "ep_adapt.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42TEST")
+
+            cands = overseas_publishers.list_overseas_media_candidates(runtime_dir=rt)
+            self.assertEqual(len(cands), 1)
+            self.assertEqual(cands[0]["source"], "douyin_render")
+            self.assertEqual(cands[0]["path"], "/media/douyin/drafts/ep_adapt/output/ep_adapt.mp4")
+
+            adapted = overseas_publishers.adapt_douyin_episode_for_overseas(
+                {
+                    "id": "ep_adapt",
+                    "publish": {"title": "AI 实测拆解：30秒自动出片 #AI #抖音前沿科技首发计划"},
+                    "beats": [{"headline": "痛点", "narration": "手动剪辑太耗时"}],
+                    "video_url": "/media/douyin/drafts/ep_adapt/output/ep_adapt.mp4",
+                },
+                "youtube_shorts",
+            )
+            self.assertTrue(adapted["ok"])
+            self.assertIn("#Shorts", adapted["title"])
+            self.assertNotIn("抖音前沿科技首发计划", adapted["title"])
+            self.assertNotIn("抖音前沿科技首发计划", adapted["caption"])
+            self.assertEqual(adapted["video_path"], "/media/douyin/drafts/ep_adapt/output/ep_adapt.mp4")
+            self.assertTrue(adapted["compliance"]["passed"])
+
+            # Verify HTTP /api/publish/overseas/status + /adapt via modular web.routes.commercial in Demo mode
+            orig_demo = server.FORCE_DEMO_MODE
+            server.FORCE_DEMO_MODE = True
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.WorkbenchHandler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                with opener.open(f"http://127.0.0.1:{port}/api/publish/overseas/status", timeout=5) as resp:
+                    st = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(isinstance(st.get("media_candidates"), list))
+                    self.assertGreaterEqual(len(st["media_candidates"]), 1)
+
+                req_ad = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/publish/overseas/adapt",
+                    data=json.dumps(
+                        {
+                            "platform": "tiktok",
+                            "episode": {
+                                "id": "ep_demo",
+                                "title": "AI Automation Breakdown #抖音前沿科技首发计划",
+                                "beats": [{"headline": "Step 1", "narration": "Automate workflow"}],
+                                "video_url": "/media/douyin/drafts/ep_demo/output/video.mp4",
+                            },
+                        }
+                    ).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req_ad, timeout=5) as resp2:
+                    ad_body = json.loads(resp2.read().decode("utf-8"))
+                    self.assertTrue(ad_body["ok"])
+                    self.assertEqual(ad_body["platform"], "tiktok")
+                    self.assertIn("#AIWorkflow", ad_body["caption"])
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                server.FORCE_DEMO_MODE = orig_demo
+
 
 class TestWorkspaceBackupScript(unittest.TestCase):
     def test_backup_exports_all_workspaces_and_prunes_expired(self) -> None:

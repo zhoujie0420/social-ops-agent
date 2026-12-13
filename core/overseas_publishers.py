@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -18,7 +19,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from core import plugins, state_db
+from core import assets, plugins, state_db
 
 TIKTOK_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
 IG_GRAPH_BASE = "https://graph.facebook.com/v21.0"
@@ -420,3 +421,138 @@ def dispatch_overseas_publish(
         }
 
     raise ValueError(f"Unsupported overseas platform: {plat}")
+
+
+_DOUYIN_LOCAL_TAGS_RE = re.compile(r"#(?:抖音前沿科技首发计划|AI新星计划|抖音小助手|热门|上热门)\s*", re.IGNORECASE)
+_HASHTAG_RE = re.compile(r"#[^\s#]+")
+
+
+def list_overseas_media_candidates(runtime_dir: Path | None = None) -> list[dict[str, Any]]:
+    """List workspace rendered Douyin MP4s and Media Asset Library files for 1-click overseas selection."""
+    rt = (runtime_dir or state_db.RUNTIME_DIR).resolve()
+    items: list[dict[str, Any]] = []
+
+    dy_root = rt / "douyin" / "drafts"
+    if dy_root.is_dir():
+        for ep_dir in sorted(dy_root.iterdir(), reverse=True):
+            if not ep_dir.is_dir():
+                continue
+            out_dir = ep_dir / "output"
+            if not out_dir.is_dir():
+                continue
+            mp4s = sorted(out_dir.glob("*.mp4"))
+            if not mp4s:
+                continue
+            ep_title = ep_dir.name
+            ep_json_path = ep_dir / "episode.json"
+            if ep_json_path.is_file():
+                try:
+                    ep_obj = json.loads(ep_json_path.read_text(encoding="utf-8"))
+                    ep_title = str((ep_obj.get("publish") or {}).get("title") or ep_dir.name)
+                except Exception:
+                    pass
+            mp4 = mp4s[0]
+            try:
+                sz = mp4.stat().st_size
+            except OSError:
+                sz = 0
+            items.append(
+                {
+                    "id": f"dy_{ep_dir.name}",
+                    "source": "douyin_render",
+                    "episode_id": ep_dir.name,
+                    "label": f"[抖音成片 · {ep_dir.name}] {ep_title[:42]}",
+                    "media_type": "VIDEO",
+                    "path": f"/media/douyin/drafts/{ep_dir.name}/output/{mp4.name}",
+                    "size_bytes": sz,
+                }
+            )
+
+    orig_rt = state_db.RUNTIME_DIR
+    try:
+        if runtime_dir is not None:
+            state_db.RUNTIME_DIR = rt
+        for asset in assets.list_assets():
+            mtype = "VIDEO" if asset.get("kind") == "video" else "IMAGE"
+            url = str(asset.get("url") or "")
+            if not url:
+                continue
+            items.append(
+                {
+                    "id": str(asset.get("id") or url),
+                    "source": "media_library",
+                    "label": f"[素材库 · {mtype}] {asset.get('original_name') or asset.get('filename')}",
+                    "media_type": mtype,
+                    "path": url,
+                    "size_bytes": int(asset.get("size_bytes") or 0),
+                    "tags": list(asset.get("tags") or []),
+                }
+            )
+    finally:
+        if runtime_dir is not None:
+            state_db.RUNTIME_DIR = orig_rt
+
+    return items
+
+
+def adapt_douyin_episode_for_overseas(episode: dict[str, Any], platform: str) -> dict[str, Any]:
+    """Adapt a Douyin 9:16 episode dict into a compliant TikTok / Instagram Reels / YouTube Shorts draft."""
+    plat = (platform or "tiktok").strip().lower()
+    if plat not in PLUGIN_BY_ID:
+        raise ValueError(f"Unsupported overseas platform: {platform}")
+
+    spec = PLUGIN_BY_ID[plat]
+    max_chars = int((spec.get("compliance") or {}).get("max_caption_chars") or 2200)
+
+    raw_title = str((episode.get("publish") or {}).get("title") or episode.get("title") or episode.get("id") or "").strip()
+    clean_title = _DOUYIN_LOCAL_TAGS_RE.sub("", raw_title)
+    clean_title = _HASHTAG_RE.sub("", clean_title).strip()
+    if not clean_title:
+        cover = episode.get("cover") or {}
+        clean_title = " ".join(x for x in (str(cover.get("line1") or "").strip(), str(cover.get("line2") or "").strip()) if x) or "AI Workflow Breakdown"
+
+    if plat == "youtube_shorts":
+        if "#shorts" not in clean_title.lower():
+            base = clean_title[: max(1, 100 - 8)].rstrip()
+            final_title = f"{base} #Shorts"
+        else:
+            final_title = clean_title[:100]
+    else:
+        final_title = clean_title[:100]
+
+    beats = episode.get("beats") or []
+    bullet_lines: list[str] = []
+    for b in beats[:5]:
+        if not isinstance(b, dict):
+            continue
+        hl = str(b.get("headline") or "").strip()
+        nar = str(b.get("subtitle") or b.get("narration") or "").strip()
+        line = f"• {hl}: {nar}" if (hl and nar and hl not in nar) else (f"• {nar or hl}" if (nar or hl) else "")
+        if line:
+            bullet_lines.append(line)
+
+    tag_map = {
+        "tiktok": "#AIWorkflow #TechTools #Productivity #BuildInPublic",
+        "instagram": "#AIWorkflow #CreatorTools #TechTips #Productivity #Reels",
+        "youtube_shorts": "#Shorts #AIWorkflow #TechTools",
+    }
+    footer_tags = tag_map.get(plat, "#AIWorkflow")
+    body_parts = [clean_title]
+    if bullet_lines:
+        body_parts.append("\n".join(bullet_lines))
+    body_parts.append(footer_tags)
+    caption = "\n\n".join(p for p in body_parts if p).strip()
+    if plat != "youtube_shorts" and len(caption) > max_chars:
+        caption = caption[: max(1, max_chars - 1)].rstrip()
+
+    comp = validate_overseas_payload(plat, title=final_title, caption=caption)
+    return {
+        "ok": True,
+        "platform": plat,
+        "title": final_title,
+        "caption": caption,
+        "media_type": "VIDEO",
+        "privacy": "private",
+        "video_path": str(episode.get("video_url") or ""),
+        "compliance": comp,
+    }

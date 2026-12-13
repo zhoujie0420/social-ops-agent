@@ -4472,23 +4472,83 @@ document.getElementById("btn-render-enqueue-active")?.addEventListener("click", 
 
 function renderOverseasPublisherPanel() {
   const box = document.getElementById("overseas-auth-pills");
-  if (!box) return;
   const st = state.overseasStatus || {};
-  const entries = [
-    { key: "tiktok", label: "TikTok" },
-    { key: "instagram", label: "Instagram" },
-    { key: "youtube_shorts", label: "YouTube Shorts" },
-  ];
-  box.innerHTML = entries
-    .map((item) => {
-      const info = st[item.key] || {};
-      const ok = Boolean(info.configured);
-      const envHint = (info.env_vars || []).join(", ");
-      const title = ok ? `已配置 (${info.token_masked || "token"})` : `未配置环境变量：${envHint}`;
-      return `<span class="badge ${ok ? "badge-ok" : "badge-warn"}" title="${esc(title)}">${esc(item.label)}: ${ok ? "就绪" : "待配置"}</span>`;
-    })
-    .join("");
+  if (box) {
+    const entries = [
+      { key: "tiktok", label: "TikTok" },
+      { key: "instagram", label: "Instagram" },
+      { key: "youtube_shorts", label: "YouTube Shorts" },
+    ];
+    box.innerHTML = entries
+      .map((item) => {
+        const info = st[item.key] || {};
+        const ok = Boolean(info.configured);
+        const envHint = (info.env_vars || []).join(", ");
+        const title = ok ? `已配置 (${info.token_masked || "token"})` : `未配置环境变量：${envHint}`;
+        return `<span class="badge ${ok ? "badge-ok" : "badge-warn"}" title="${esc(title)}">${esc(item.label)}: ${ok ? "就绪" : "待配置"}</span>`;
+      })
+      .join("");
+  }
+
+  const picker = document.getElementById("ov-pub-media-picker");
+  if (picker) {
+    const prev = picker.value;
+    const cands = st.media_candidates || [];
+    picker.innerHTML =
+      `<option value="">— 选择已渲染抖音 MP4 或素材库文件 (${cands.length} 项可用) —</option>` +
+      cands
+        .map(
+          (c) =>
+            `<option value="${esc(c.path)}" data-media-type="${esc(c.media_type || "VIDEO")}">${esc(c.label)} (${formatBytesShort(c.size_bytes)})</option>`
+        )
+        .join("");
+    if (prev && cands.some((c) => c.path === prev)) picker.value = prev;
+  }
 }
+
+document.getElementById("ov-pub-media-picker")?.addEventListener("change", (e) => {
+  const sel = e.target;
+  const val = sel.value || "";
+  if (!val) return;
+  const opt = sel.selectedOptions?.[0];
+  const mtype = opt?.dataset?.mediaType || "VIDEO";
+  const mediaInput = document.getElementById("ov-pub-media");
+  const typeSel = document.getElementById("ov-pub-media-type");
+  if (mediaInput) mediaInput.value = val;
+  if (typeSel && (mtype === "VIDEO" || mtype === "IMAGE")) typeSel.value = mtype;
+  showToast(`✅ 已填入工作区媒体：${val}`);
+});
+
+async function adaptActiveDouyinToOverseas({ jumpToPanel = false } = {}) {
+  const eps = state.drafts?.douyin?.episodes || [];
+  const ep = eps.find((item) => item.id === state.selectedEp) || eps[0];
+  if (!ep) return showToast("当前工作区暂无抖音脚本可适配");
+  const platform = document.getElementById("ov-pub-platform")?.value || "youtube_shorts";
+  try {
+    const res = await api("/api/publish/overseas/adapt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform, episode: ep }),
+    });
+    if (document.getElementById("ov-pub-title")) document.getElementById("ov-pub-title").value = res.title || "";
+    if (document.getElementById("ov-pub-caption")) document.getElementById("ov-pub-caption").value = res.caption || "";
+    if (document.getElementById("ov-pub-media-type") && res.media_type) document.getElementById("ov-pub-media-type").value = res.media_type;
+    if (document.getElementById("ov-pub-privacy") && res.privacy) document.getElementById("ov-pub-privacy").value = res.privacy;
+    if (res.video_path && document.getElementById("ov-pub-media")) {
+      document.getElementById("ov-pub-media").value = res.video_path;
+    }
+    if (jumpToPanel) {
+      switchView("settings");
+      document.getElementById("overseas-publish-box")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    showToast(`🌍 已将抖音脚本「${ep.id}」适配至 ${platform}${res.video_path ? "（已自动关联成片 MP4）" : ""}`);
+  } catch (err) {
+    showToast(`海外适配失败：${err.message}`);
+  }
+}
+
+document.getElementById("btn-ov-adapt-douyin")?.addEventListener("click", () => adaptActiveDouyinToOverseas({ jumpToPanel: false }));
+document.getElementById("btn-dy-to-overseas")?.addEventListener("click", () => adaptActiveDouyinToOverseas({ jumpToPanel: true }));
 
 async function runOverseasDispatch(dryRun) {
   const platform = document.getElementById("ov-pub-platform")?.value || "tiktok";
