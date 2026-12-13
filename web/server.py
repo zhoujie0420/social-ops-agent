@@ -28,7 +28,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core import __version__, assets, auth, branding, db_adapter, demo_profiles, guardrails, licensing, metrics_import, notifier, overseas_publishers, plugins, publisher, remote_browser, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
-from web.routes import calendar as calendar_routes, commercial as commercial_routes, creator as creator_routes, publishing as publishing_routes, workspaces_api as workspace_routes  # noqa: E402
+from web.routes import calendar as calendar_routes, commercial as commercial_routes, creator as creator_routes, publishing as publishing_routes, settings as settings_routes, studio as studio_routes, workspaces_api as workspace_routes  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -1008,59 +1008,33 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if workspace_routes.handle_post(self, path, on_workspace_changed=_stop_browser_session_on_workspace_change):
             return
-        if path == "/api/studio/preview-html":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            plat = str(body.get("platform") or "").strip().lower()
-            draft = body.get("draft") if isinstance(body.get("draft"), dict) else body
-            if plat == "x":
-                style_id, page_html = renderer.build_x_card_html(
-                    draft,
-                    handle_override=demo_profiles.get_demo_handle(DEMO_PROFILE) if FORCE_DEMO_MODE else None,
-                )
-                self._send_json(
-                    200,
-                    {"ok": True, "platform": "x", "card_style": style_id, "width": 1200, "height": 675, "html": page_html},
-                )
-            elif plat == "xiaohongshu":
-                fmt, slides_html = renderer.build_xhs_slides_html(
-                    draft,
-                    footer_tag_override=demo_profiles.get_demo_xhs_name(DEMO_PROFILE) if FORCE_DEMO_MODE else None,
-                )
-                self._send_json(
-                    200,
-                    {"ok": True, "platform": "xiaohongshu", "format_id": fmt, "width": 900, "height": 1200, "slides_html": slides_html},
-                )
-            else:
-                self._send_json(400, {"error": f"Preview unsupported for platform: {plat}"})
+        if studio_routes.handle_post(
+            self,
+            path,
+            demo_mode=FORCE_DEMO_MODE,
+            demo_profile=DEMO_PROFILE,
+            runtime_root=req_runtime_root,
+            allowed_platforms=ALLOWED_PLATFORMS,
+            allowed_douyin_rates=ALLOWED_DOUYIN_RATES,
+            jobs_store=JOBS,
+            run_douyin_render_fn=_run_douyin_render_job,
+        ):
             return
-        if path in ("/api/studio/x/diff", "/api/studio/xiaohongshu/diff"):
-            plat = "x" if path == "/api/studio/x/diff" else "xiaohongshu"
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            version_id = str(body.get("version_id") or "").strip()
-            cur_draft = body.get("current_draft") if isinstance(body.get("current_draft"), dict) else None
-            if FORCE_DEMO_MODE:
-                self._send_json(200, demo_profiles.get_demo_draft_diff(DEMO_PROFILE, plat, version_id, current_draft=cur_draft))
-                return
-            try:
-                res = router.diff_draft_version(plat, version_id, current_draft=cur_draft)
-                self._send_json(200, res)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
+        if settings_routes.handle_post(
+            self,
+            path,
+            demo_mode=FORCE_DEMO_MODE,
+            runtime_root=req_runtime_root,
+            allowed_platforms=ALLOWED_PLATFORMS,
+            demo_notify_status_fn=_demo_notify_status_payload,
+        ):
             return
         if path == "/api/sync":
             counts = state_db.ingest_all()
             self._send_json(200, {"ok": True, "ingested": counts})
         elif path == "/api/hot-topics/refresh":
             script = REPO_ROOT / "platforms" / "douyin" / "scripts" / "fetch_hot_topics.py"
-            out_file = RUNTIME_ROOT / "douyin" / "ops_state" / "today_hot_topics.json"
+            out_file = req_runtime_root / "douyin" / "ops_state" / "today_hot_topics.json"
             res = subprocess.run(
                 [sys.executable, str(script), "--out", str(out_file)],
                 capture_output=True,
@@ -1069,253 +1043,6 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             )
             hot = _safe_json_load(out_file)
             self._send_json(200 if res.returncode == 0 else 500, {"ok": res.returncode == 0, "stdout": res.stdout[-600:], "stderr": res.stderr[-400:], "data": hot})
-        elif path == "/api/compliance/check":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            platform = str(body.get("platform") or "").strip().lower()
-            if platform not in ALLOWED_PLATFORMS:
-                self._send_json(400, {"error": "Invalid platform"})
-                return
-            episode_data = None
-            ep_ref = str(body.get("episode_path") or "").strip()
-            if platform == "douyin" and ep_ref:
-                drafts_root = (RUNTIME_ROOT / "douyin" / "drafts").resolve()
-                ep_file = (drafts_root / ep_ref / "episode.json").resolve()
-                if ep_file.is_relative_to(drafts_root) and ep_file.is_file():
-                    episode_data = _safe_json_load(ep_file)
-            res = guardrails.check_content(
-                platform=platform,
-                title=str(body.get("title") or ""),
-                body=str(body.get("body") or ""),
-                format_id=str(body.get("format_id") or ""),
-                target_handle=str(body.get("target_handle") or ""),
-                target_url=str(body.get("target_url") or ""),
-                is_reply=bool(body.get("is_reply")),
-                episode_data=episode_data,
-            )
-            self._send_json(200, res)
-        elif path == "/api/compliance/autofix":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            platform = str(body.get("platform") or "").strip().lower()
-            if platform not in ALLOWED_PLATFORMS:
-                self._send_json(400, {"error": "Invalid platform"})
-                return
-            res = guardrails.auto_fix_content(
-                platform=platform,
-                title=str(body.get("title") or ""),
-                body=str(body.get("body") or ""),
-                format_id=str(body.get("format_id") or ""),
-                target_handle=str(body.get("target_handle") or ""),
-                target_url=str(body.get("target_url") or ""),
-                is_reply=bool(body.get("is_reply")),
-            )
-            self._send_json(200, res)
-        elif path == "/api/notify/test-channel":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            ch = str(body.get("channel") or "").strip().lower()
-            if ch not in notifier.ALLOWED_CHANNELS:
-                self._send_json(400, {"error": f"Unsupported channel: {ch}"})
-                return
-            dry_run = bool(body.get("dry_run"))
-            if FORCE_DEMO_MODE:
-                demo_ch = _demo_notify_status_payload()["channels"].get(ch, {})
-                if not demo_ch.get("configured"):
-                    self._send_json(
-                        200,
-                        {
-                            "ok": False,
-                            "channel": ch,
-                            "dry_run": True,
-                            "results": [{"channel": ch, "ok": False, "latency_ms": 0, "error": "Demo 场景下该渠道未配置"}],
-                        },
-                    )
-                else:
-                    self._send_json(
-                        200,
-                        {
-                            "ok": True,
-                            "channel": ch,
-                            "dry_run": True,
-                            "results": [{"channel": f"{ch}#1", "ok": True, "http_status": 200, "latency_ms": 42, "status": "demo_ok"}],
-                        },
-                    )
-                return
-            try:
-                res = notifier.send_notification(
-                    title=f"[social-ops-agent] {ch.upper()} 通道连通性检测",
-                    body="这是一条单渠道健康探针消息，用于验证 Webhook 延迟与鉴权状态。",
-                    dry_run=dry_run,
-                    channel=ch,
-                )
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-                return
-            safe_results = []
-            for item in res.get("results", []):
-                clean_item = {k: v for k, v in item.items() if k != "payload"}
-                if "payload" in item:
-                    clean_item["payload_preview"] = item["payload"]
-                safe_results.append(clean_item)
-            self._send_json(
-                200,
-                {
-                    "ok": bool(safe_results) and all(r.get("ok") or r.get("status") == "dry_run" for r in safe_results),
-                    "channel": ch,
-                    "dry_run": res["dry_run"],
-                    "skipped_disabled": bool(res.get("skipped_disabled")),
-                    "configured_channels": res["configured_channels"],
-                    "results": safe_results,
-                },
-            )
-        elif path == "/api/notify/send":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            title = str(body.get("title") or "[social-ops-agent] Workbench Notice").strip()
-            text = str(body.get("body") or "").strip()
-            dry_run = bool(body.get("dry_run"))
-            channel = str(body.get("channel") or "").strip().lower() or None
-            try:
-                res = notifier.send_notification(title, text, dry_run=dry_run, channel=channel)
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-                return
-            safe_results = []
-            for item in res.get("results", []):
-                clean_item = {k: v for k, v in item.items() if k != "payload"}
-                if "payload" in item:
-                    clean_item["payload_preview"] = item["payload"]
-                safe_results.append(clean_item)
-            self._send_json(
-                200,
-                {
-                    "dry_run": res["dry_run"],
-                    "skipped_disabled": bool(res.get("skipped_disabled")),
-                    "configured_channels": res["configured_channels"],
-                    "results": safe_results,
-                },
-            )
-        elif path == "/api/studio/x/render":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                if body.get("main_post") is not None:
-                    router.save_x_draft_files(body)
-                res = renderer.render_x_card(body)
-                self._send_json(200, res)
-            except Exception as exc:
-                self._send_json(500, {"error": str(exc)})
-        elif path == "/api/studio/xiaohongshu/render":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                if body.get("title") or body.get("body"):
-                    router.save_xhs_draft_files(body)
-                res = renderer.render_xhs_cards(body)
-                self._send_json(200, res)
-            except Exception as exc:
-                self._send_json(500, {"error": str(exc)})
-        elif path in ("/api/studio/x/rollback", "/api/studio/xiaohongshu/rollback"):
-            plat = "x" if path == "/api/studio/x/rollback" else "xiaohongshu"
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            version_id = str(body.get("version_id") or "").strip()
-            try:
-                res = router.rollback_draft(plat, version_id)
-                self._send_json(200, res)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/studio/douyin/new-episode":
-            dy_root = RUNTIME_ROOT / "douyin" / "drafts"
-            dy_root.mkdir(parents=True, exist_ok=True)
-            nums = [int(m.group(1)) for p in dy_root.iterdir() if p.is_dir() and (m := re.fullmatch(r"ep(\d+)", p.name))]
-            ep_id = f"ep{max(nums, default=0) + 1:02d}"
-            ep_dir = dy_root / ep_id
-            ep_dir.mkdir(parents=True, exist_ok=True)
-            ep_obj = {
-                "episode": ep_id,
-                "account": "creator",
-                "voice": "zh-CN-XiaoxiaoNeural",
-                "cover": {
-                    "tag": f"AI 热点实测 · {ep_id.upper()}",
-                    "title_line1": "2026 AI 热点拆解",
-                    "title_line2": "普通人真实避坑指南",
-                    "stat": "30-45s 热点实测",
-                    "sub": "两秒反常识开场 + 结尾立场站队",
-                    "badge": "AI 辅助生成",
-                },
-                "publish": {
-                    "title": "AI 热点怎么跟？普通人真实测试给你看 #AI #AIGC #AI新星计划 #抖音前沿科技首发计划",
-                    "disclosure": "内容由 AI 辅助生成",
-                },
-                "beats": [
-                    {"id": "01", "section": "幕 01", "accent": "cyan", "headline": "热搜引爆", "layout": "cards", "narration": "先用一句话抛出今天最有争议的 AI 热点。", "subtitle": "抛出今日核心 AI 热点"},
-                    {"id": "02", "section": "幕 02", "accent": "amber", "headline": "站队提问", "layout": "hero_cta", "narration": "如果是你，你会选省事还是自己动手？", "subtitle": "你会怎么选？"},
-                ],
-            }
-            (ep_dir / "episode.json").write_text(json.dumps(ep_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            self._send_json(200, {"ok": True, "episode_id": ep_id, "episode": ep_obj})
-        elif path == "/api/studio/douyin/render":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            ep_id = str(body.get("episode_id") or "").strip()
-            voice = str(body.get("voice") or "zh-CN-XiaoxiaoNeural").strip()
-            drafts_root = (RUNTIME_ROOT / "douyin" / "drafts").resolve()
-            ep_dir = (drafts_root / ep_id).resolve()
-            if not ep_id or not ep_dir.is_relative_to(drafts_root) or not (ep_dir / "episode.json").is_file():
-                self._send_json(404, {"error": f"Episode not found: {ep_id}"})
-                return
-            ep_loaded = _safe_json_load(ep_dir / "episode.json") or {}
-            raw_rate = str(body.get("rate") or ep_loaded.get("rate") or "+28%").strip()
-            rate = raw_rate if raw_rate in ALLOWED_DOUYIN_RATES else "+28%"
-            job_id = f"job_{uuid.uuid4().hex[:8]}"
-            JOBS[job_id] = {"job_id": job_id, "episode_id": ep_id, "status": "running", "step": "准备任务中...", "log_tail": ""}
-            t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, voice, rate), daemon=True)
-            t.start()
-            self._send_json(200, {"ok": True, "job_id": job_id, "episode_id": ep_id, "rate": rate})
-        elif path == "/api/studio/mark-published":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            plat = str(body.get("platform") or "").strip().lower()
-            if plat not in ALLOWED_PLATFORMS:
-                self._send_json(400, {"error": "Invalid platform"})
-                return
-            res = state_db.mark_published(
-                platform=plat,
-                external_id=str(body.get("external_id") or ""),
-                title=str(body.get("title") or f"{plat} post"),
-                format_id=str(body.get("format_id") or ""),
-                status="published",
-            )
-            if plat in ("x", "xiaohongshu"):
-                p_draft = RUNTIME_ROOT / plat / "current_draft.json"
-                if p_draft.exists():
-                    obj = _safe_json_load(p_draft)
-                    if isinstance(obj, dict):
-                        obj["status"] = "published"
-                        p_draft.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            self._send_json(200, res)
         else:
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
@@ -1323,132 +1050,36 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
-        req_ws, _req_runtime_root, ws_ok = self._resolve_request_workspace(qs)
+        req_ws, req_runtime_root, ws_ok = self._resolve_request_workspace(qs)
         if not ws_ok:
             return
         with workspaces.workspace_context(req_ws):
-            self._dispatch_put(path)
+            self._dispatch_put(path, req_runtime_root)
 
-    def _dispatch_put(self, path: str) -> None:
+    def _dispatch_put(self, path: str, req_runtime_root: Path) -> None:
         if self._require_auth("PUT", path) is None:
             return
         if FORCE_DEMO_MODE:
             self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
             return
-        if path == "/api/studio/x/draft":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON payload"})
-                return
-            self._send_json(200, router.save_x_draft_files(body))
-        elif path == "/api/studio/xiaohongshu/draft":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON payload"})
-                return
-            self._send_json(200, router.save_xhs_draft_files(body))
-        elif path.startswith("/api/studio/douyin/episode/"):
-            ep_id = path[len("/api/studio/douyin/episode/"):].strip()
-            drafts_root = (RUNTIME_ROOT / "douyin" / "drafts").resolve()
-            ep_dir = (drafts_root / ep_id).resolve()
-            ep_file = ep_dir / "episode.json"
-            if not ep_id or not ep_dir.is_relative_to(drafts_root) or not ep_file.is_file():
-                self._send_json(404, {"error": f"Episode not found: {ep_id}"})
-                return
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON payload"})
-                return
-            ep_data = _safe_json_load(ep_file) or {}
-            if "title" in body:
-                ep_data.setdefault("publish", {})["title"] = str(body["title"])
-            if "voice" in body:
-                ep_data["voice"] = str(body["voice"])
-            if body.get("rate") in ALLOWED_DOUYIN_RATES:
-                ep_data["rate"] = body["rate"]
-            if body.get("theme") in ("dark", "editorial"):
-                ep_data["theme"] = body["theme"]
-                ep_data.setdefault("cover", {})["theme"] = body["theme"]
-            if isinstance(body.get("cover"), dict):
-                cover_upd = dict(body["cover"])
-                comp = cover_upd.pop("compare", "__MISSING__")
-                ep_data.setdefault("cover", {}).update(cover_upd)
-                if comp is None:
-                    ep_data["cover"].pop("compare", None)
-                elif isinstance(comp, dict) and any(str(v or "").strip() for v in comp.values()):
-                    ep_data["cover"]["compare"] = {
-                        "before_label": str(comp.get("before_label") or ""),
-                        "before_value": str(comp.get("before_value") or ""),
-                        "after_label": str(comp.get("after_label") or ""),
-                        "after_value": str(comp.get("after_value") or ""),
-                    }
-            if isinstance(body.get("beats"), list):
-                ep_data["beats"] = body["beats"]
-            ep_file.write_text(json.dumps(ep_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            self._send_json(200, {"ok": True, "episode": ep_data})
-        elif path == "/api/accounts/config":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON payload"})
-                return
-            accounts = save_accounts_config(
-                browser_profile=body.get("browser_profile"),
-                x_handle=body.get("x_handle"),
-                xhs_name=body.get("xhs_name"),
-                douyin_name=body.get("douyin_name"),
-            )
-            self._send_json(200, {"ok": True, "accounts": accounts, "setup": _get_setup_status_payload()})
-        elif path == "/api/notify/config":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON payload"})
-                return
-            notifier.save_notification_config(
-                enabled=body.get("enabled"),
-                feishu_webhook=body.get("feishu_webhook"),
-                wework_webhook=body.get("wework_webhook"),
-                wework_msg_type=body.get("wework_msg_type"),
-                telegram_bot_token=body.get("telegram_bot_token"),
-                telegram_chat_id=body.get("telegram_chat_id"),
-                dingtalk_webhook=body.get("dingtalk_webhook"),
-                clear_channels=body.get("clear_channels") if isinstance(body.get("clear_channels"), list) else None,
-            )
-            self._send_json(200, {"ok": True, "status": _get_notify_status_payload()})
-        elif path == "/api/llm/config":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON payload"})
-                return
-            status = router.save_llm_config(
-                provider_preset=str(body.get("provider_preset") or "deepseek"),
-                base_url=str(body.get("base_url") or ""),
-                model=str(body.get("model") or ""),
-                api_key=body.get("api_key"),
-                clear_key=bool(body.get("clear_key")),
-            )
-            self._send_json(200, {"ok": True, "status": status})
-        elif path.startswith("/api/policies/"):
-            platform = path[len("/api/policies/"):].strip().lower()
-            if platform not in ALLOWED_PLATFORMS:
-                self._send_json(400, {"error": f"Invalid platform: {platform}"})
-                return
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON payload"})
-                return
-            required = ("platform", "write_mode", "circuit_breaker_triggers", "banned_phrases")
-            missing = [k for k in required if k not in body]
-            if missing:
-                self._send_json(400, {"error": f"Missing required keys: {', '.join(missing)}"})
-                return
-            if body.get("platform") != platform:
-                self._send_json(400, {"error": "Policy platform field mismatch"})
-                return
-            pol_path = REPO_ROOT / "platforms" / platform / "policy.json"
-            pol_path.write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            self._send_json(200, {"ok": True, "policy": body})
-        else:
-            self._send_json(404, {"error": f"Unknown PUT endpoint: {path}"})
+        if studio_routes.handle_put(
+            self,
+            path,
+            runtime_root=req_runtime_root,
+            allowed_douyin_rates=ALLOWED_DOUYIN_RATES,
+        ):
+            return
+        if settings_routes.handle_put(
+            self,
+            path,
+            repo_root=REPO_ROOT,
+            allowed_platforms=ALLOWED_PLATFORMS,
+            save_accounts_fn=save_accounts_config,
+            get_setup_status_fn=_get_setup_status_payload,
+            get_notify_status_fn=_get_notify_status_payload,
+        ):
+            return
+        self._send_json(404, {"error": f"Unknown PUT endpoint: {path}"})
 
 
 def run_server(host: str = "127.0.0.1", port: int = 8787, demo_mode: bool = False, demo_profile: str = "default") -> None:

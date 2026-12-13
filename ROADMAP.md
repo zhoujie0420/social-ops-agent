@@ -42,9 +42,9 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.29**: Extracted `web/routes/publishing.py` & `web/routes/calendar.py` (-320 more lines from `web/server.py`), split `web/static/commercial_ui.js` (819 lines) out of `web/static/app.js`, and upgraded `agent_cli.py maintain` with recursive `py_compile` + `node --check` JS syntax verification.
 - [x] **v1.30**: Added pluggable SQLite/PostgreSQL storage adapter (`core/db_adapter.py`, `SOA_DATABASE_URL`, per-workspace `soa_<slug>` schemas), request-scoped `contextvars` workspace context (`X-SOA-Workspace` / `?workspace=`), `state_db.get_db_path()` fix for default render pool DB pinning, and `/health` storage backend diagnostics.
 - [x] **v1.31**: Extracted `web/routes/creator.py` & `web/routes/workspaces_api.py` (`web/server.py` reduced `-42%` to 1,474 lines), extracted `web/static/calendar_ui.js` (480 lines), extended `X-SOA-Workspace` context to `do_PUT`, and added zero-dependency 19-point E2E deployment smoke CLI (`scripts/smoke_stack.py`).
+- [x] **v1.32**: Completed backend modularization with `web/routes/studio.py` & `web/routes/settings.py` (`web/server.py` down `-56%` to 1,105 lines across 7 route modules), extracted `web/static/workspaces_ui.js` (`app.js` down `-43%` to 2,698 lines across 5 JS modules), and wired JS syntax + 20-point `smoke_stack.py --self-test` into `.github/workflows/ci.yml`.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.32 — Studio Route & Studio JS Modularization**: Extract remaining Studio/Settings/Draft handlers from `web/server.py` (`web/routes/studio.py`) and Studio X/XHS/Douyin panes from `web/static/app.js`.
 - [ ] **v1.33 — Real-Host Docker + PostgreSQL + noVNC Verification**: Validate full `docker-compose.yml` + `browser` + `prod` + PostgreSQL stack on a Docker-enabled VPS/CI runner using `scripts/smoke_stack.py`.
 
 ### Release ordering

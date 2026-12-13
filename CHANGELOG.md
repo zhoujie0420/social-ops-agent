@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.32.0] - 2026-12-13
+- **Completed Backend Route Modularization (`web/routes/studio.py`, `web/routes/settings.py`)**: Extracted all remaining Studio preview/diff/rollback/render/draft routes and Settings compliance/notify/account/LLM/policy POST/PUT routes out of `web/server.py` (-369 more lines; `web/server.py` slimmed from 2,529 to **1,105 lines**, `-56%`, across 7 domain modules under `web/routes/`).
+- **Frontend Workspaces & Auth Module Extraction (`web/static/workspaces_ui.js`)**: Extracted 737 lines of Multi-Brand Workspaces, Portfolio Health, Visual Skin Swatches, Brand Presets, Auth/Login, White-Label Branding, Brand Kit, and Studio Approvals UI out of `web/static/app.js` (reduced from 4,724 to **2,698 lines**, `-43%`, across 5 focused JS modules).
+- **GitHub Actions CI Upgrade (`.github/workflows/ci.yml`)**: Updated CI to compile `web/routes/*.py` & `scripts/*.py`, run `node --check` on every `web/static/*.js` module, and execute the 20-point `scripts/smoke_stack.py --self-test` E2E verification on every push/PR.
+
 ## [1.31.0] - 2026-12-13
 - **Creator & Workspace Backend Route Extraction (`web/routes/creator.py`, `web/routes/workspaces_api.py`)**: Extracted 20 Dual-Engine Creator Router, Task, Workspace, Brand Kit, and Preset GET/POST routes out of `web/server.py` (-303 more lines; total reduction from 2,529 to **1,474 lines**, `-42%`), and extended `X-SOA-Workspace` request-scoped context isolation to `do_PUT`.
 - **Frontend Calendar Module Extraction (`web/static/calendar_ui.js`)**: Extracted 480 lines of Calendar Month/Week/Agenda, Batch Date Shift, Report Export, and CSV Metrics Backfill UI logic out of `web/static/app.js` (reduced from 4,724 to **3,431 lines** across v1.29–v1.31).

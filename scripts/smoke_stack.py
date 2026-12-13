@@ -97,7 +97,7 @@ def run_smoke_suite(
         record("auth_login", st_l == 200 and bool(body_l.get("ok")), f"HTTP {st_l} user={username}")
 
     # 3. Static Workbench assets (HTML + modular JS)
-    for asset_path in ("/", "/static/draft_recovery.js", "/static/app.js", "/static/calendar_ui.js", "/static/commercial_ui.js"):
+    for asset_path in ("/", "/static/draft_recovery.js", "/static/app.js", "/static/calendar_ui.js", "/static/workspaces_ui.js", "/static/commercial_ui.js"):
         st_a, txt = req_text(asset_path)
         record(f"static:{asset_path}", st_a == 200 and len(txt) > 100, f"HTTP {st_a} ({len(txt)} chars)")
 

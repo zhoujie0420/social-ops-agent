@@ -24,8 +24,10 @@ jobs:
           cache: npm
           cache-dependency-path: platforms/douyin/video-engine/package-lock.json
 
-      - name: Syntax check Python scripts
-        run: python3 -m py_compile core/*.py web/*.py tests/*.py platforms/douyin/scripts/*.py
+      - name: Syntax check Python & JavaScript modules
+        run: |
+          python3 -m py_compile core/*.py web/*.py web/routes/*.py scripts/*.py tests/*.py platforms/douyin/scripts/*.py
+          for f in web/static/*.js; do node --check "$f"; done
 
       - name: Validate JSON schemas, policies, and sidecar examples
         run: |
@@ -59,6 +61,9 @@ jobs:
 
       - name: Run unit & API test suite
         run: python3 -m unittest discover -s tests -v
+
+      - name: Run 20-point E2E HTTP stack smoke check
+        run: python3 scripts/smoke_stack.py --self-test
 
       - name: Run privacy & secret leak check
         run: python3 core/agent_cli.py check-secrets
