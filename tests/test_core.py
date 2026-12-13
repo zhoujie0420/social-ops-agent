@@ -1520,14 +1520,18 @@ class TestRenderQueuePool(unittest.TestCase):
             pool = render_queue.RenderQueuePool(max_workers=1, executor=fake_exec, db_path=db_path)
             j1 = pool.enqueue(platform="x", kind="x_card", payload={"main_post": "hello"})
             j2 = pool.enqueue(platform="xiaohongshu", kind="xhs_cards", payload={"fail": True})
+            j3 = pool.enqueue(platform="douyin", kind="douyin_video", payload={"episode_id": "ep01", "voice": "zh-CN-YunxiNeural", "rate": "+28%"})
             self.assertTrue(pool.wait_idle(timeout=5.0))
 
             r1 = state_db.get_render_job(j1["id"], db_path=db_path)
             r2 = state_db.get_render_job(j2["id"], db_path=db_path)
+            r3 = state_db.get_render_job(j3["id"], db_path=db_path)
             self.assertEqual(r1["status"], "done")
             self.assertEqual(r1["result"]["rendered"], 1)
             self.assertEqual(r2["status"], "error")
             self.assertIn("simulated chrome crash", r2["error_message"])
+            self.assertEqual(r3["status"], "done")
+            self.assertEqual(r3["result"]["kind"], "douyin_video")
 
             diag = render_queue.get_storage_diagnostics(rt)
             self.assertEqual(diag["assets_bytes"], 10)
@@ -1558,12 +1562,18 @@ class TestOverseasPublishers(unittest.TestCase):
         self.assertIn("#Shorts", yt_dry["preview"]["metadata"]["snippet"]["title"])
         self.assertEqual(yt_dry["preview"]["metadata"]["status"]["privacyStatus"], "private")
 
-        # 3. Mocked live TikTok + Instagram 2-step publish
+        # 3. Mocked live TikTok + Instagram Reels (with IN_PROGRESS -> FINISHED polling)
+        ig_polls = {"count": 0}
+
         def fake_opener(req, timeout):
             if "open.tiktokapis.com" in req.full_url:
                 return 200, {}, json.dumps({"data": {"publish_id": "tt_pub_999"}}).encode("utf-8")
             if req.full_url.endswith("/media"):
                 return 200, {}, json.dumps({"id": "ig_container_123"}).encode("utf-8")
+            if "/ig_container_123?fields=status_code" in req.full_url:
+                ig_polls["count"] += 1
+                st = "IN_PROGRESS" if ig_polls["count"] == 1 else "FINISHED"
+                return 200, {}, json.dumps({"status_code": st}).encode("utf-8")
             if req.full_url.endswith("/media_publish"):
                 return 200, {}, json.dumps({"id": "ig_post_456"}).encode("utf-8")
             raise AssertionError(f"Unexpected URL: {req.full_url}")
@@ -1571,10 +1581,12 @@ class TestOverseasPublishers(unittest.TestCase):
         orig_tt = os.environ.get("SOA_TIKTOK_ACCESS_TOKEN")
         orig_ig = os.environ.get("SOA_IG_ACCESS_TOKEN")
         orig_ig_uid = os.environ.get("SOA_IG_USER_ID")
+        orig_yt = os.environ.get("SOA_YT_ACCESS_TOKEN")
         try:
             os.environ["SOA_TIKTOK_ACCESS_TOKEN"] = "tt_tok_test"
             os.environ["SOA_IG_ACCESS_TOKEN"] = "ig_tok_test"
             os.environ["SOA_IG_USER_ID"] = "178414000001"
+            os.environ["SOA_YT_ACCESS_TOKEN"] = "yt_tok_test"
 
             tt_res = overseas_publishers.dispatch_overseas_publish(
                 platform="tiktok",
@@ -1592,21 +1604,155 @@ class TestOverseasPublishers(unittest.TestCase):
                 media_url="https://cdn.example.com/reel.mp4",
                 media_type="REELS",
                 dry_run=False,
+                ig_poll_interval=0,
+                sleep_fn=lambda _: None,
                 opener=fake_opener,
             )
             self.assertTrue(ig_res["ok"])
+            self.assertEqual(ig_polls["count"], 2)
+            self.assertEqual(ig_res["container_status"], "FINISHED")
             self.assertEqual(ig_res["creation_id"], "ig_container_123")
             self.assertEqual(ig_res["external_id"], "ig_post_456")
+
+            # 4. Instagram ERROR container status aborts before media_publish
+            def fake_ig_err_opener(req, timeout):
+                if req.full_url.endswith("/media"):
+                    return 200, {}, json.dumps({"id": "ig_container_bad"}).encode("utf-8")
+                if "/ig_container_bad?fields=status_code" in req.full_url:
+                    return 200, {}, json.dumps({"status_code": "ERROR"}).encode("utf-8")
+                raise AssertionError(f"Should not publish failed container: {req.full_url}")
+
+            ig_err = overseas_publishers.dispatch_overseas_publish(
+                platform="instagram",
+                caption="Corrupt video reel test",
+                media_url="https://cdn.example.com/corrupt.mp4",
+                media_type="REELS",
+                dry_run=False,
+                ig_poll_interval=0,
+                sleep_fn=lambda _: None,
+                opener=fake_ig_err_opener,
+            )
+            self.assertFalse(ig_err["ok"])
+            self.assertEqual(ig_err["container_status"], "ERROR")
+
+            # 5. YouTube Shorts real local MP4 binary upload + path-traversal rejection
+            with tempfile.TemporaryDirectory() as td:
+                rt = Path(td) / "runtime"
+                mp4_dir = rt / "douyin" / "drafts" / "ep01" / "output"
+                mp4_dir.mkdir(parents=True, exist_ok=True)
+                mp4_file = mp4_dir / "video.mp4"
+                mp4_file.write_bytes(b"\x00\x00\x00\x18ftypmp42FAKEVIDEO")
+
+                with self.assertRaises(ValueError):
+                    overseas_publishers.dispatch_overseas_publish(
+                        platform="youtube_shorts",
+                        title="Traversal attempt",
+                        video_path="../../etc/passwd.mp4",
+                        dry_run=True,
+                        runtime_dir=rt,
+                    )
+
+                uploaded_payloads: list[bytes] = []
+
+                def fake_yt_opener(req, timeout):
+                    if req.get_method() == "POST" and "uploadType=resumable" in req.full_url:
+                        return 200, {"Location": "https://upload.example.com/session/abc123"}, b""
+                    if req.get_method() == "PUT" and req.full_url == "https://upload.example.com/session/abc123":
+                        uploaded_payloads.append(req.data or b"")
+                        return 200, {}, json.dumps({"id": "yt_vid_789"}).encode("utf-8")
+                    raise AssertionError(f"Unexpected YouTube request: {req.get_method()} {req.full_url}")
+
+                yt_res = overseas_publishers.dispatch_overseas_publish(
+                    platform="youtube_shorts",
+                    title="Real MP4 Upload Test",
+                    caption="Uploaded from local runtime",
+                    video_path="/media/douyin/drafts/ep01/output/video.mp4",
+                    dry_run=False,
+                    runtime_dir=rt,
+                    opener=fake_yt_opener,
+                )
+                self.assertTrue(yt_res["ok"])
+                self.assertEqual(yt_res["external_id"], "yt_vid_789")
+                self.assertEqual(len(uploaded_payloads), 1)
+                self.assertEqual(uploaded_payloads[0], b"\x00\x00\x00\x18ftypmp42FAKEVIDEO")
         finally:
             for k, v in (
                 ("SOA_TIKTOK_ACCESS_TOKEN", orig_tt),
                 ("SOA_IG_ACCESS_TOKEN", orig_ig),
                 ("SOA_IG_USER_ID", orig_ig_uid),
+                ("SOA_YT_ACCESS_TOKEN", orig_yt),
             ):
                 if v is None:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+
+class TestWorkbenchRouteSecurityAndDomIntegrity(unittest.TestCase):
+    def test_no_duplicate_html_ids_and_post_routes_not_exposed_on_get(self) -> None:
+        import re
+        from collections import Counter
+
+        html = (REPO_ROOT / "web" / "static" / "index.html").read_text(encoding="utf-8")
+        ids = re.findall(r'\bid="([^"]+)"', html)
+        dups = {k: v for k, v in Counter(ids).items() if v > 1}
+        self.assertEqual(dups, {}, f"Duplicate HTML IDs found in index.html: {dups}")
+
+        srv = (REPO_ROOT / "web" / "server.py").read_text(encoding="utf-8")
+        get_block = srv[srv.index("def do_GET"):srv.index("def do_POST")]
+        for post_only in (
+            "/api/publish/overseas/dispatch",
+            "/api/render/enqueue",
+            "/api/metrics/import",
+            "/api/license/activate",
+            "/api/assets/upload",
+            "/api/assets/delete",
+            "/api/plugins/toggle",
+            "/api/scheduler/tick",
+        ):
+            self.assertNotIn(f'"{post_only}"', get_block, f"POST-only route {post_only} leaked into do_GET")
+
+    def test_demo_server_overseas_dryrun_allowed_and_live_blocked(self) -> None:
+        orig_demo = server.FORCE_DEMO_MODE
+        server.FORCE_DEMO_MODE = True
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.WorkbenchHandler)
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            # GET on POST-only route must return 404, not bypass auth/execute
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                opener.open(f"http://127.0.0.1:{port}/api/render/enqueue", timeout=5)
+            self.assertEqual(ctx.exception.code, 404)
+
+            # Demo dry-run overseas dispatch succeeds
+            req_dry = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/publish/overseas/dispatch",
+                data=json.dumps({"platform": "youtube_shorts", "title": "Demo Clip", "dry_run": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with opener.open(req_dry, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(body["ok"])
+                self.assertTrue(body["dry_run"])
+
+            # Demo live overseas dispatch is blocked with 403
+            req_live = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/publish/overseas/dispatch",
+                data=json.dumps({"platform": "youtube_shorts", "title": "Demo Clip", "dry_run": False}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_live:
+                opener.open(req_live, timeout=5)
+            self.assertEqual(ctx_live.exception.code, 403)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            server.FORCE_DEMO_MODE = orig_demo
 
 
 class TestWorkspaceBackupScript(unittest.TestCase):

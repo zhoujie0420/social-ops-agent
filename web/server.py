@@ -813,142 +813,6 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
-        if path == "/api/publish/overseas/dispatch":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                dry = bool(body.get("dry_run"))
-                res = overseas_publishers.dispatch_overseas_publish(
-                    platform=str(body.get("platform") or ""),
-                    title=str(body.get("title") or ""),
-                    caption=str(body.get("caption") or ""),
-                    media_url=str(body.get("media_url") or ""),
-                    media_type=str(body.get("media_type") or "VIDEO"),
-                    privacy=str(body.get("privacy") or "private"),
-                    dry_run=dry,
-                )
-                if not dry and res.get("ok"):
-                    state_db.log_audit_event(
-                        actor=str(session_user.get("username") or "local"),
-                        role=str(session_user.get("role") or "operator"),
-                        action="overseas.publish",
-                        target=str(res.get("platform") or ""),
-                        detail=str(res.get("external_id") or res.get("upload_session_url") or "dispatched"),
-                    )
-                self._send_json(200 if res.get("ok") else 422, res)
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-            return
-        if path == "/api/render/enqueue":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            plat = str(body.get("platform") or "").strip().lower()
-            kind = str(body.get("kind") or ("x_card" if plat == "x" else "xhs_cards")).strip().lower()
-            payload = body.get("draft") if isinstance(body.get("draft"), dict) else body
-            try:
-                job = render_queue.DEFAULT_POOL.enqueue(platform=plat or "x", kind=kind, payload=payload)
-                self._send_json(202, {"ok": True, "job": job})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-            return
-        if path == "/api/metrics/import":
-            body = self._read_json_body(max_bytes=8_000_000)
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body or CSV too large"})
-                return
-            try:
-                dry = bool(body.get("dry_run"))
-                res = metrics_import.import_metrics_csv(
-                    csv_text=str(body.get("csv_text") or ""),
-                    platform=str(body.get("platform") or "auto"),
-                    dry_run=dry,
-                )
-                if not dry:
-                    state_db.log_audit_event(
-                        actor=str(session_user.get("username") or "local"),
-                        role=str(session_user.get("role") or "operator"),
-                        action="metrics.import",
-                        target=str(res.get("platform") or ""),
-                        detail=f"rows={res.get('row_count', 0)} updated={res.get('updated_count', 0)} inserted={res.get('inserted_count', 0)}",
-                    )
-                self._send_json(200, res)
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-            return
-        if path == "/api/license/activate":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                res = licensing.save_license_key(str(body.get("license_key") or ""))
-                state_db.log_audit_event(
-                    actor=str(session_user.get("username") or "admin"),
-                    role=str(session_user.get("role") or "admin"),
-                    action="license.activate",
-                    target=str(res.get("edition") or ""),
-                    detail=f"licensee={res.get('licensee', '')}",
-                )
-                self._send_json(200, {"ok": True, **res})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-            return
-        if path == "/api/assets/upload":
-            body = self._read_json_body(max_bytes=36_000_000)
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body or file exceeds upload size limit"})
-                return
-            try:
-                rec = assets.save_asset_base64(
-                    filename=str(body.get("filename") or ""),
-                    data_base64=str(body.get("data_base64") or ""),
-                    tags=body.get("tags"),
-                    note=str(body.get("note") or ""),
-                )
-                self._send_json(200, {"ok": True, "asset": rec})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-            return
-        if path == "/api/assets/delete":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            ok = assets.delete_asset(str(body.get("id") or ""))
-            self._send_json(200 if ok else 404, {"ok": ok})
-            return
-        if path == "/api/plugins/toggle":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                res = plugins.toggle_plugin(str(body.get("id") or ""), bool(body.get("enabled")))
-                self._send_json(200, {"ok": True, **res})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-            return
-        if path == "/api/scheduler/tick":
-            body = self._read_json_body() or {}
-            res = scheduler.run_scheduler_tick(
-                dry_run=bool(body.get("dry_run")),
-                dispatch_x_api=bool(body.get("dispatch_x_api", True)),
-                notify_overdue=bool(body.get("notify_overdue", True)),
-            )
-            self._send_json(200, res)
-            return
-        if path == "/api/brand-kit":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            saved = workspaces.save_brand_kit(body)
-            self._send_json(200, {"ok": True, **saved})
-            return
         if path == "/api/branding":
             self._send_json(200, branding.load_branding())
             return
@@ -1372,6 +1236,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             "/api/studio/xiaohongshu/diff",
             "/api/notify/test-channel",
             "/api/demo/profile",
+            "/api/publish/overseas/dispatch",
         ):
             self._send_json(403, {"error": "Demo 演示模式已锁定本地写入；去掉 --demo 即可启动可写工作台"})
             return
@@ -1404,11 +1269,15 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 return
             try:
                 dry = bool(body.get("dry_run"))
+                if FORCE_DEMO_MODE and not dry:
+                    self._send_json(403, {"error": "Demo 演示模式仅允许海外发布演练（dry_run=true）"})
+                    return
                 res = overseas_publishers.dispatch_overseas_publish(
                     platform=str(body.get("platform") or ""),
                     title=str(body.get("title") or ""),
                     caption=str(body.get("caption") or ""),
                     media_url=str(body.get("media_url") or ""),
+                    video_path=str(body.get("video_path") or ""),
                     media_type=str(body.get("media_type") or "VIDEO"),
                     privacy=str(body.get("privacy") or "private"),
                     dry_run=dry,
@@ -1431,7 +1300,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "Invalid JSON body"})
                 return
             plat = str(body.get("platform") or "").strip().lower()
-            kind = str(body.get("kind") or ("x_card" if plat == "x" else "xhs_cards")).strip().lower()
+            default_kind = "douyin_video" if plat == "douyin" else ("x_card" if plat == "x" else "xhs_cards")
+            kind = str(body.get("kind") or default_kind).strip().lower()
             payload = body.get("draft") if isinstance(body.get("draft"), dict) else body
             try:
                 job = render_queue.DEFAULT_POOL.enqueue(platform=plat or "x", kind=kind, payload=payload)

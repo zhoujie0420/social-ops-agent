@@ -28,7 +28,7 @@
 - **开箱即用零污染渲染**：Remotion 视频与卡片渲染统一通过临时 `--props` 与 `calculateMetadata` 动态注入数据，**绝不污染 Git 追踪的模板源码**；支持 **科技暗黑风 (`dark`)** 与 **报刊编辑风 (`editorial`)** 一键切换。
 - **开箱体检 & `--demo` 客户演示模式**：在 Web UI 内直接完成本地配置检查、账号标识绑定与飞书/企微/Telegram/钉钉 Webhook 脱敏配置；启动时加 `--demo` 即进入纯只读商业演示态，不触碰任何本地隐私文件。
 - **服务器发布闭环与本地边缘节点 (`v1.13` / `v1.17` / `v1.18`)**：统一 `publish_jobs` 发布队列支持 **X 官方 API v2 直发**（纯标准库 OAuth 1.0a + 媒体上传 + 强制合规门控）、**服务器浏览器交接**（只读素材挂载至 `/home/seluser/handoff` + noVNC 人工确认）以及 **独立家宽边缘发布节点**（[scripts/edge_worker.py](scripts/edge_worker.py)），配合后台排期调度器（`agent_cli.py tick` / `SOA_SCHEDULER_ENABLED=true`）与逾期预警。
-- **商业化交付底座 (`v1.14` – `v1.21`)**：内置零依赖 **登录鉴权与 3 角色 RBAC**（管理员 / 运营 / 只读客户）、工坊审稿审批流、**白标品牌定制**（含导出周报抬头/页脚）、工作区级 **Brand Kit**（自动注入创作台提示词）、只读多工作区健康度总览、排期 **周视图/议程视图 + 确认式批量顺延**、工作区素材库、海外平台插件包（TikTok / Instagram / YouTube Shorts）、离线签名 **License Key 校验**、团队操作审计台账 CSV 导出，以及 **X / 小红书 / 抖音 CSV 战报一键回流**。
+- **商业化交付与生产底座 (`v1.14` – `v1.26`)**：内置零依赖 **登录鉴权与 3 角色 RBAC**（管理员 / 运营 / 只读客户）、工坊审稿审批流、**白标品牌定制**（含导出周报抬头/页脚）、工作区级 **Brand Kit**（自动注入创作台提示词）、只读多工作区健康度总览、排期 **周视图/议程视图 + 确认式批量顺延**、工作区素材库、海外平台插件包与 **TikTok / Instagram Reels / YouTube Shorts 官方 OAuth 2.0 直发台**、有界并发 **异步渲染工作池（X / 小红书 / 抖音）与存储诊断**、离线签名 **License Key 校验**、团队操作审计台账 CSV 导出、**X / 小红书 / 抖音 CSV 战报一键回流**，以及生产 Docker Compose Overlay（[docker-compose.prod.yml](docker-compose.prod.yml)）与自动多工作区备份清理 CLI（[scripts/backup_workspaces.py](scripts/backup_workspaces.py)）。
 
 ---
 
@@ -69,7 +69,8 @@ social-ops-agent/
 │   └── accounts.local.yaml            # Gitignored private account IDs & handles
 ├── core/
 │   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | route | tick | serve | mcp | maintain | check-secrets
-│   ├── publisher.py                   # Unified server publishing pipeline (X API v2, browser_handoff, edge_worker)
+│   ├── publisher.py & overseas_publishers.py # Server publishing pipeline (X API v2, browser_handoff, edge_worker, TikTok/IG/YT OAuth 2.0)
+│   ├── render_queue.py                # Bounded-concurrency async render pool (X/XHS/Douyin) & runtime/ storage diagnostics
 │   ├── scheduler.py                   # Background / cron schedule runner & overdue calendar alert dispatcher
 │   ├── auth.py & branding.py          # Zero-dependency PBKDF2 Auth, 3-role RBAC & White-Label branding
 │   ├── licensing.py                   # Offline HMAC-SHA256 commercial License Key issuance & verification
@@ -93,7 +94,8 @@ social-ops-agent/
 │   ├── MCP.md                         # Safe stdio MCP setup for Claude Desktop / Cursor / Antigravity
 │   └── screenshots/                   # Sanitized Demo-Mode workbench screenshots
 ├── scripts/
-│   └── edge_worker.py                 # Standalone zero-dependency residential-IP Edge Publisher Worker CLI
+│   ├── edge_worker.py                 # Standalone zero-dependency residential-IP Edge Publisher Worker CLI
+│   └── backup_workspaces.py           # Automated multi-workspace sanitized ZIP backup & retention pruning CLI
 ├── platforms/
 │   ├── x/                             # Read-only radar playbook, policy.json, 1200x675 card template, sidecar example
 │   ├── xiaohongshu/                   # Lifestyle 5-format playbook, policy.json, 900x1200 card template, sidecar example
@@ -171,7 +173,7 @@ python3 core/agent_cli.py status
 - [x] **Phase 4 (Product & Delivery Workbench)**: Added symmetric 5-step Studio rendering (`core/renderer.py` + Remotion `--props` + Douyin `editorial` theme), `一鱼三吃` one-click auto-render dispatch, Content Calendar & Markdown/CSV report export, `--demo` client showcase mode, Setup/Notify Web UI, `start.sh` / Docker packaging, and CI-verified `unittest` coverage.
 - [x] **Phase 5 (Open-Core Commercialization & Agency Multi-Brand)**: Dual-licensed under `AGPL-3.0` + `COMMERCIAL_LICENSE.md`, added isolated Multi-Brand Workspace switcher, and expanded X/XHS/Douyin to 13 selectable visual skins.
 - [x] **Phase 6 (Safe Offline MCP & Continuous Maintenance)**: Added `core/mcp_server.py` ([docs/MCP.md](docs/MCP.md)), sanitized workspace backup ZIP/delete, Douyin beat add/delete + speech duration gauge, `agent_cli.py maintain`, [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [ROADMAP.md](ROADMAP.md).
-- [x] **Phase 7 (Server Publishing & Commercial Readiness · v1.11 – v1.22)**: Added optional server browser prototype ([docs/REMOTE_BROWSER.md](docs/REMOTE_BROWSER.md)), local draft autosave & recovery, unified server publishing pipeline (`x_api_v2` / `browser_handoff` / `edge_worker` + [scripts/edge_worker.py](scripts/edge_worker.py)), background schedule runner (`agent_cli.py tick`), commercial Auth & 3-role RBAC, Studio approval workflow, White-Label branding ([docs/COMMERCIAL_DEPLOYMENT.md](docs/COMMERCIAL_DEPLOYMENT.md)), per-workspace Brand Kit & portfolio health overview, Calendar Week/Agenda views & confirmed batch shifts, Media Asset Library, Overseas Platform Plugins, offline License Key verification, team audit log CSV export, and multi-platform CSV analytics backfill.
+- [x] **Phase 7 (Server Publishing, Overseas OAuth 2.0 & Production Readiness · v1.11 – v1.26)**: Added optional server browser prototype ([docs/REMOTE_BROWSER.md](docs/REMOTE_BROWSER.md)), local draft autosave & recovery, unified server publishing pipeline (`x_api_v2` / `browser_handoff` / `edge_worker` + [scripts/edge_worker.py](scripts/edge_worker.py)), background schedule runner (`agent_cli.py tick`), commercial Auth & 3-role RBAC, Studio approval workflow, White-Label branding ([docs/COMMERCIAL_DEPLOYMENT.md](docs/COMMERCIAL_DEPLOYMENT.md)), per-workspace Brand Kit & portfolio health overview, Calendar Week/Agenda views & confirmed batch shifts, Media Asset Library, Overseas Platform Plugins & OAuth 2.0 adapters (TikTok / Instagram Reels status polling / YouTube Shorts resumable upload), bounded async render worker pool (`x_card` / `xhs_cards` / `douyin_video`) & storage diagnostics, offline License Key verification, team audit log CSV export, multi-platform CSV analytics backfill, production Docker overlay ([docker-compose.prod.yml](docker-compose.prod.yml)), and automated workspace backup CLI ([scripts/backup_workspaces.py](scripts/backup_workspaces.py)).
 
 ## License
 

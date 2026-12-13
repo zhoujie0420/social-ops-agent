@@ -67,10 +67,10 @@ python3 core/agent_cli.py serve --host 127.0.0.1 --port 8787
 
 ## 6. Overseas Official OAuth 2.0 Adapters (`core/overseas_publishers.py`)
 
-For cross-border DTC teams deploying on cloud servers, official overseas APIs are supported via environment-variable OAuth 2.0 tokens (with `dry_run: true` preview & compliance checks):
+For cross-border DTC teams deploying on cloud servers, official overseas APIs are supported via environment-variable OAuth 2.0 tokens (with `dry_run: true` preview, compliance checks, and an interactive console under **配置与风控 → 海外出海平台插件包**):
 - **TikTok Content Posting API (Inbox Draft)**: `SOA_TIKTOK_ACCESS_TOKEN`
-- **Instagram Graph API (2-step Container Publish)**: `SOA_IG_ACCESS_TOKEN`, `SOA_IG_USER_ID`
-- **YouTube Data API v3 (`#Shorts` Resumable Init)**: `SOA_YT_ACCESS_TOKEN`
+- **Instagram Graph API (Container Create → Reels `status_code=FINISHED` Polling → Media Publish)**: `SOA_IG_ACCESS_TOKEN`, `SOA_IG_USER_ID`
+- **YouTube Data API v3 (`#Shorts` Resumable Init + Optional Workspace MP4 Binary `PUT`)**: `SOA_YT_ACCESS_TOKEN` (pass `video_path` inside the active workspace `runtime/`, e.g. `/media/douyin/drafts/ep01/output/video.mp4`, to complete the resumable binary upload directly)
 
 Endpoints: `GET /api/publish/overseas/status` and `POST /api/publish/overseas/dispatch`.
 

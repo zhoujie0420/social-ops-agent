@@ -311,53 +311,6 @@
               </div>
             </div>
           </div>
-
-          <div id="publish-queue-card" class="card mt-16">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">🚀 服务器发布队列 <span id="pub-queue-badge" class="badge badge-info">0 待发</span></h2>
-                <p class="card-sub">X 支持官方 API v2 直发；小红书与抖音支持「服务器浏览器交接（/browser/）」或「本地 Edge Worker 拉取」防风控发布</p>
-              </div>
-              <div class="btn-row">
-                <select id="pub-mode-select" class="select-input" style="width:auto;">
-                  <option value="auto">自动匹配通道（X 走 API / 小红书与抖音走浏览器交接）</option>
-                  <option value="x_api_v2">X 官方 API v2 直发</option>
-                  <option value="browser_handoff">服务器浏览器交接（挂载素材 + noVNC）</option>
-                  <option value="edge_worker">本地 Edge Worker 拉取队列</option>
-                </select>
-                <button id="btn-pub-refresh" class="btn btn-ghost" type="button">↻ 刷新队列</button>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>任务 / 标题</th>
-                    <th>平台 & 通道</th>
-                    <th>状态</th>
-                    <th>详情 / 交接路径</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody id="publish-jobs-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div id="media-assets-card" class="card mt-16">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">🖼️ 工作区素材库（Media Assets） <span id="assets-count-badge" class="badge badge-info">0 个素材</span></h2>
-                <p class="card-sub">按当前品牌工作区隔离保存产品实拍图、Logo 与 B-roll 视频片段（支持 PNG/JPG/WebP/GIF/MP4/WebM，≤25 MB）</p>
-              </div>
-              <div class="btn-row">
-                <input id="asset-upload-file" class="text-input" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm" style="max-width:220px; padding:4px;" />
-                <input id="asset-upload-tags" class="text-input" type="text" placeholder="标签如 product,cover" style="max-width:160px;" />
-                <button id="btn-asset-upload" class="btn btn-primary" type="button">⬆ 上传素材</button>
-              </div>
-            </div>
-            <div id="assets-grid" class="gallery-grid"></div>
-          </div>
         </section>
 
         <!-- VIEW 2: STUDIO & DRAFTS -->
@@ -717,6 +670,33 @@
               </div>
             </div>
             <div id="assets-grid" class="gallery-grid"></div>
+          </div>
+
+          <div id="render-queue-card" class="card mt-16">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">⚙️ 异步渲染池与存储诊断 <span id="render-pool-badge" class="badge badge-info">0/1 渲染中</span></h2>
+                <p id="render-storage-note" class="card-sub">通过有界并发 Worker（SOA_RENDER_WORKERS）隔离 X / 小红书 / 抖音渲染负载，避免小内存 VPS 并发 OOM</p>
+              </div>
+              <div class="btn-row">
+                <button id="btn-render-enqueue-active" class="btn btn-secondary" type="button">⚡ 当前工坊入异步队列</button>
+                <button id="btn-render-refresh" class="btn btn-ghost" type="button">↻ 刷新状态</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>任务 ID</th>
+                    <th>平台 / 类型</th>
+                    <th>状态</th>
+                    <th>进度 / 报错</th>
+                    <th>时间</th>
+                  </tr>
+                </thead>
+                <tbody id="render-jobs-body"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -1176,6 +1156,58 @@
                 </div>
               </div>
               <div id="overseas-plugins-list" class="channel-grid"></div>
+              <div class="divider"></div>
+              <div id="overseas-publish-box" class="form-stack">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <strong>🚀 海外官方 OAuth 2.0 直发台（TikTok / Instagram Reels / YouTube Shorts）</strong>
+                  <div id="overseas-auth-pills" class="btn-row"></div>
+                </div>
+                <div class="form-grid-3">
+                  <div class="form-field">
+                    <label>目标海外平台</label>
+                    <select id="ov-pub-platform" class="select-input">
+                      <option value="tiktok">TikTok Content Posting API (Inbox Draft)</option>
+                      <option value="instagram">Instagram Graph API (Reels / Image)</option>
+                      <option value="youtube_shorts">YouTube Data API v3 (Shorts)</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label>媒体类型（Instagram 有效）</label>
+                    <select id="ov-pub-media-type" class="select-input">
+                      <option value="VIDEO">VIDEO / REELS</option>
+                      <option value="IMAGE">IMAGE</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label>可见性（YouTube 有效）</label>
+                    <select id="ov-pub-privacy" class="select-input">
+                      <option value="private">private（默认安全私密）</option>
+                      <option value="unlisted">unlisted（不公开列出）</option>
+                      <option value="public">public（公开发布）</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label>标题 (Title)</label>
+                    <input id="ov-pub-title" class="text-input" type="text" placeholder="如 AI Workflow Breakdown in 30s" />
+                  </div>
+                  <div class="form-field">
+                    <label>公网媒体 URL（TikTok / Instagram 必填）或工作区本地 MP4 路径（YouTube 可选）</label>
+                    <input id="ov-pub-media" class="text-input" type="text" placeholder="https://cdn.example.com/reel.mp4 或 /media/douyin/drafts/ep01/output/video.mp4" />
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label>文案说明 (Caption / Description)</label>
+                  <textarea id="ov-pub-caption" class="textarea-input" rows="2" placeholder="输入海外平台英文/本地化说明与话题标签..."></textarea>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-ov-dryrun" class="btn btn-secondary" type="button">🧪 合规演练预览 (Dry-Run)</button>
+                  <button id="btn-ov-publish" class="btn btn-primary" type="button">🚀 发起官方直发</button>
+                  <button id="btn-ov-refresh" class="btn btn-ghost" type="button">↻ 刷新令牌状态</button>
+                </div>
+                <pre id="ov-pub-result" class="code-pre code-pre-sm hidden"></pre>
+              </div>
             </div>
 
             <div class="card">

@@ -2,6 +2,17 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.26.0] - 2026-12-13
+- **Critical Route Security & DOM Integrity Fixes**:
+  - Removed 9 accidentally leaked `POST`-only write route handlers from `WorkbenchHandler.do_GET()` in `web/server.py` (which previously sat before `_require_auth("GET", path)` and `FORCE_DEMO_MODE` checks), restoring strict RBAC and Demo-mode read-only enforcement.
+  - Removed duplicate `#publish-queue-card` and `#media-assets-card` DOM blocks from `#view-creator` in `web/static/index.html` so Studio's Publish Queue and Media Library elements have unique IDs and render/bind reliably.
+- **Workbench UI Wiring for Async Render Pool & Overseas OAuth 2.0 Publishing**:
+  - Added the **⚙️ 异步渲染池与存储诊断** card (`#render-queue-card`) in Studio showing live `SOA_RENDER_WORKERS` concurrency, `runtime/` disk breakdown (`state.db` / `assets/` / `browser_handoff/`), job status table with auto-polling, and one-click active-Studio async enqueue (`x_card` / `xhs_cards` / `douyin_video`).
+  - Added the **🚀 海外官方 OAuth 2.0 直发台** (`#overseas-publish-box`) in Settings with live env-var readiness badges, `dry_run` preview (also enabled read-only in `--demo` mode while blocking live dispatch), and live publish with audit logging.
+- **Render Pool & Overseas Adapter Completion**:
+  - Added `douyin_video` (Edge-TTS + Remotion MP4) execution and per-job workspace `db_path` pinning to `core/render_queue.py`.
+  - Upgraded `core/overseas_publishers.py` with Instagram Reels container readiness polling (`GET /{creation_id}?fields=status_code` until `FINISHED`, aborting on `ERROR`/`EXPIRED`), YouTube Shorts local workspace MP4 resumable binary `PUT` upload with path-containment validation, and structured `HTTPError` handling.
+
 ## [1.25.0] - 2026-12-13
 - **Production Docker Overlay & Security Hardening**: Added [docker-compose.prod.yml](docker-compose.prod.yml) (log rotation, `.env` loading, auth/scheduler/render-worker defaults), [.env.example](.env.example), and hardened [infra/nginx.conf](infra/nginx.conf) with `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin`, and `client_max_body_size 40m`.
 - **Automated Multi-Workspace Backup CLI (`scripts/backup_workspaces.py`)**: Added a zero-dependency cron-ready backup script that exports sanitized ZIPs for every registered workspace into dated directories and automatically prunes expired backups (`--keep-days`).

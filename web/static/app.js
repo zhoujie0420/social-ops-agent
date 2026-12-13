@@ -25,6 +25,8 @@ const state = {
   brandKit: null,
   assets: [],
   pluginsData: null,
+  renderQueue: null,
+  overseasStatus: null,
   licenseStatus: null,
   auditLogs: [],
   approvals: [],
@@ -3557,7 +3559,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, assetsData, pluginsData, licenseStatus, auditData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, assetsData, pluginsData, renderQueueData, overseasStatusData, licenseStatus, auditData, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -3577,6 +3579,8 @@ async function loadAll() {
     api("/api/brand-kit").catch(() => ({ configured: false })),
     api("/api/assets").catch(() => ({ assets: [] })),
     api("/api/plugins").catch(() => ({ enabled: [], plugins: [] })),
+    api("/api/render/jobs").catch(() => ({ max_workers: 1, active_workers: 0, queued_in_memory: 0, jobs: [] })),
+    api("/api/publish/overseas/status").catch(() => ({})),
     api("/api/license/status").catch(() => ({ edition: "community", valid: true })),
     api("/api/audit/logs").catch(() => ({ logs: [] })),
     api("/api/templates"),
@@ -3603,6 +3607,8 @@ async function loadAll() {
   state.brandKit = brandKitData;
   state.assets = assetsData.assets || [];
   state.pluginsData = pluginsData;
+  state.renderQueue = renderQueueData;
+  state.overseasStatus = overseasStatusData;
   state.licenseStatus = licenseStatus;
   state.auditLogs = auditData.logs || [];
   state.templates = tplData;
@@ -3616,7 +3622,9 @@ async function loadAll() {
   renderApprovalBar();
   renderBrandKit();
   renderMediaAssets();
+  renderRenderQueueStatus();
   renderOverseasPlugins();
+  renderOverseasPublisherPanel();
   renderLicenseAndAudit();
   renderOverview();
   renderDrafts();
@@ -4343,5 +4351,198 @@ document.getElementById("btn-lic-activate")?.addEventListener("click", async () 
     showToast(`🔑 已激活 ${res.edition} 商业授权（${res.licensee}）`);
   } catch (err) {
     showToast(`授权激活失败：${err.message}`);
+  }
+});
+
+let renderQueuePollTimer = null;
+
+function formatBytesShort(bytes) {
+  const n = Number(bytes || 0);
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+
+function renderRenderQueueStatus() {
+  const data = state.renderQueue || {};
+  const badge = document.getElementById("render-pool-badge");
+  const note = document.getElementById("render-storage-note");
+  const tbody = document.getElementById("render-jobs-body");
+  const active = Number(data.active_workers || 0);
+  const maxW = Number(data.max_workers || 1);
+  const queued = Number(data.queued_in_memory || 0);
+
+  if (badge) {
+    badge.textContent = queued > 0 ? `${active}/${maxW} 渲染中 · ${queued} 排队` : `${active}/${maxW} 渲染中`;
+    badge.className = `badge ${active > 0 || queued > 0 ? "badge-warn" : "badge-info"}`;
+  }
+  if (note) {
+    const st = data.storage || {};
+    if (st.total_mb != null) {
+      note.textContent = `并发上限 SOA_RENDER_WORKERS=${maxW} · runtime 总占用 ${st.total_mb} MB（SQLite ${formatBytesShort(st.db_bytes)} · 素材库 ${formatBytesShort(st.assets_bytes)} · 浏览器交接 ${formatBytesShort(st.handoff_bytes)}）`;
+    }
+  }
+  if (!tbody) return;
+  const jobs = data.jobs || [];
+  if (!jobs.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="text-muted">暂无异步渲染记录；点击「⚡ 当前工坊入异步队列」即可将 X / 小红书 / 抖音渲染交给有界工作池后台执行</td></tr>`;
+    return;
+  }
+  const statusBadge = {
+    queued: "badge-info",
+    running: "badge-warn",
+    done: "badge-ok",
+    error: "badge-err",
+  };
+  tbody.innerHTML = jobs
+    .map((j) => {
+      const cls = statusBadge[j.status] || "badge-info";
+      const detail = j.status === "error" ? (j.error_message || j.step || "失败") : (j.step || j.status);
+      const ts = (j.finished_at || j.started_at || j.created_at || "").replace("T", " ").slice(5, 19);
+      return `
+        <tr>
+          <td><code>${esc(j.id)}</code></td>
+          <td><strong>${esc(j.platform)}</strong> <span class="badge">${esc(j.kind)}</span></td>
+          <td><span class="badge ${cls}">${esc(j.status)}</span></td>
+          <td style="max-width:340px;word-break:break-word;">${esc(detail)}</td>
+          <td><span class="text-muted">${esc(ts || "-")}</span></td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function refreshRenderQueue({ pollIfActive = false } = {}) {
+  try {
+    state.renderQueue = await api("/api/render/jobs");
+    renderRenderQueueStatus();
+    const hasPending = (state.renderQueue?.jobs || []).some((j) => j.status === "queued" || j.status === "running");
+    if (pollIfActive && hasPending) {
+      clearTimeout(renderQueuePollTimer);
+      renderQueuePollTimer = setTimeout(() => refreshRenderQueue({ pollIfActive: true }), 2000);
+    } else if (pollIfActive && !hasPending) {
+      await loadAll().catch(() => {});
+    }
+  } catch (err) {
+    showToast(`刷新渲染队列失败：${err.message}`);
+  }
+}
+
+document.getElementById("btn-render-refresh")?.addEventListener("click", () => refreshRenderQueue());
+
+document.getElementById("btn-render-enqueue-active")?.addEventListener("click", async () => {
+  const plat = state.studio || "x";
+  let kind = "x_card";
+  let draft = {};
+  try {
+    if (plat === "x") {
+      kind = "x_card";
+      draft = collectXDraftForm();
+    } else if (plat === "xiaohongshu") {
+      kind = "xhs_cards";
+      draft = collectXhsDraftForm();
+    } else if (plat === "douyin") {
+      kind = "douyin_video";
+      if (!state.selectedEp) return showToast("请先选择一期抖音脚本");
+      draft = {
+        episode_id: state.selectedEp,
+        voice: document.getElementById("dy-edit-voice")?.value || "zh-CN-XiaoxiaoNeural",
+        rate: document.getElementById("dy-edit-rate")?.value || "+28%",
+      };
+    }
+  } catch (err) {
+    return showToast(`草稿解析失败：${err.message}`);
+  }
+  try {
+    const res = await api("/api/render/enqueue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: plat, kind, draft }),
+    });
+    showToast(`⚡ 已入异步渲染池：${res.job?.id || kind}`);
+    await refreshRenderQueue({ pollIfActive: true });
+  } catch (err) {
+    showToast(`入渲染队列失败：${err.message}`);
+  }
+});
+
+function renderOverseasPublisherPanel() {
+  const box = document.getElementById("overseas-auth-pills");
+  if (!box) return;
+  const st = state.overseasStatus || {};
+  const entries = [
+    { key: "tiktok", label: "TikTok" },
+    { key: "instagram", label: "Instagram" },
+    { key: "youtube_shorts", label: "YouTube Shorts" },
+  ];
+  box.innerHTML = entries
+    .map((item) => {
+      const info = st[item.key] || {};
+      const ok = Boolean(info.configured);
+      const envHint = (info.env_vars || []).join(", ");
+      const title = ok ? `已配置 (${info.token_masked || "token"})` : `未配置环境变量：${envHint}`;
+      return `<span class="badge ${ok ? "badge-ok" : "badge-warn"}" title="${esc(title)}">${esc(item.label)}: ${ok ? "就绪" : "待配置"}</span>`;
+    })
+    .join("");
+}
+
+async function runOverseasDispatch(dryRun) {
+  const platform = document.getElementById("ov-pub-platform")?.value || "tiktok";
+  const mediaType = document.getElementById("ov-pub-media-type")?.value || "VIDEO";
+  const privacy = document.getElementById("ov-pub-privacy")?.value || "private";
+  const title = document.getElementById("ov-pub-title")?.value.trim() || "";
+  const caption = document.getElementById("ov-pub-caption")?.value.trim() || "";
+  const rawMedia = document.getElementById("ov-pub-media")?.value.trim() || "";
+  const resEl = document.getElementById("ov-pub-result");
+
+  if (!dryRun && !window.confirm(`确定向 ${platform} 官方接口发起正式发布请求吗？`)) return;
+
+  const isUrl = /^https?:\/\//i.test(rawMedia);
+  const payload = {
+    platform,
+    title,
+    caption,
+    media_url: isUrl ? rawMedia : "",
+    video_path: !isUrl && rawMedia ? rawMedia : "",
+    media_type: mediaType,
+    privacy,
+    dry_run: Boolean(dryRun),
+  };
+
+  try {
+    const res = await fetch("/api/publish/overseas/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (resEl) {
+      resEl.textContent = JSON.stringify(data, null, 2);
+      resEl.classList.remove("hidden");
+    }
+    if (res.ok && data.ok) {
+      showToast(dryRun ? `🧪 ${platform} 合规演练通过` : `🚀 ${platform} 官方发布请求已提交`);
+      if (!dryRun) {
+        const auditRes = await api("/api/audit/logs").catch(() => ({ logs: state.auditLogs }));
+        state.auditLogs = auditRes.logs || [];
+        renderLicenseAndAudit();
+      }
+    } else {
+      showToast(`${dryRun ? "演练未通过" : "发布失败"}：${data.error || `HTTP ${res.status}`}`);
+    }
+  } catch (err) {
+    showToast(`请求失败：${err.message}`);
+  }
+}
+
+document.getElementById("btn-ov-dryrun")?.addEventListener("click", () => runOverseasDispatch(true));
+document.getElementById("btn-ov-publish")?.addEventListener("click", () => runOverseasDispatch(false));
+document.getElementById("btn-ov-refresh")?.addEventListener("click", async () => {
+  try {
+    state.overseasStatus = await api("/api/publish/overseas/status");
+    renderOverseasPublisherPanel();
+    showToast("↻ 已刷新海外 OAuth 2.0 令牌状态");
+  } catch (err) {
+    showToast(`刷新失败：${err.message}`);
   }
 });
