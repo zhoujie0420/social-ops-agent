@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, metrics_import, notifier, plugins, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, metrics_import, notifier, plugins, publisher, remote_browser, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -813,6 +813,20 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/render/enqueue":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            plat = str(body.get("platform") or "").strip().lower()
+            kind = str(body.get("kind") or ("x_card" if plat == "x" else "xhs_cards")).strip().lower()
+            payload = body.get("draft") if isinstance(body.get("draft"), dict) else body
+            try:
+                job = render_queue.DEFAULT_POOL.enqueue(platform=plat or "x", kind=kind, payload=payload)
+                self._send_json(202, {"ok": True, "job": job})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
         if path == "/api/metrics/import":
             body = self._read_json_body(max_bytes=8_000_000)
             if body is None:
@@ -914,6 +928,23 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
+        elif path == "/api/render/jobs":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "demo_mode": True,
+                        "max_workers": 2,
+                        "active_workers": 0,
+                        "queued_in_memory": 0,
+                        "storage": {"total_mb": 4.2, "db_bytes": 163840, "assets_bytes": 248120, "handoff_bytes": 0},
+                        "jobs": [
+                            {"id": "rnd_x_demo_001", "platform": "x", "kind": "x_card", "status": "done", "step": "渲染完成", "created_at": "2026-12-13T10:15:00+08:00"}
+                        ],
+                    },
+                )
+            else:
+                self._send_json(200, render_queue.DEFAULT_POOL.status())
         elif path == "/api/license/status":
             if FORCE_DEMO_MODE:
                 self._send_json(
@@ -1324,6 +1355,20 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/render/enqueue":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            plat = str(body.get("platform") or "").strip().lower()
+            kind = str(body.get("kind") or ("x_card" if plat == "x" else "xhs_cards")).strip().lower()
+            payload = body.get("draft") if isinstance(body.get("draft"), dict) else body
+            try:
+                job = render_queue.DEFAULT_POOL.enqueue(platform=plat or "x", kind=kind, payload=payload)
+                self._send_json(202, {"ok": True, "job": job})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             return
         if path == "/api/metrics/import":
             body = self._read_json_body(max_bytes=8_000_000)

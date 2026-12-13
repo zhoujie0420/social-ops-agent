@@ -2,6 +2,9 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.23.0] - 2026-12-13
+- **Bounded-Concurrency Async Render Worker Pool (`core/render_queue.py`, `render_jobs` SQLite table)**: Added a zero-dependency bounded render queue (`SOA_RENDER_WORKERS`, default 1, max 4) to prevent OOM spikes from concurrent Chromium/Remotion renders on VPS/Docker hosts, backed by persistent `render_jobs` status tracking (`queued` / `running` / `done` / `error`), `GET /api/render/jobs`, `POST /api/render/enqueue`, and `runtime/` storage diagnostics (`db_bytes`, `assets_bytes`, `handoff_bytes`, `total_mb`).
+
 ## [1.22.0] - 2026-12-13
 - **Commercial Packaging & Documentation Sync**: Updated [README.md](README.md) with the complete v1.11–v1.21 commercial & server-publishing capabilities, updated repository map (`publisher.py`, `scheduler.py`, `auth.py`, `branding.py`, `licensing.py`, `assets.py`, `plugins.py`, `metrics_import.py`, `scripts/edge_worker.py`), and cross-linked [docs/SERVER_PUBLISHING.md](docs/SERVER_PUBLISHING.md) and [docs/COMMERCIAL_DEPLOYMENT.md](docs/COMMERCIAL_DEPLOYMENT.md).
 

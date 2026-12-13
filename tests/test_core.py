@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import assets, auth, branding, guardrails, licensing, mcp_server, metrics_import, notifier, plugins, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import assets, auth, branding, guardrails, licensing, mcp_server, metrics_import, notifier, plugins, publisher, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -1501,6 +1501,37 @@ class TestMetricsCsvImporter(unittest.TestCase):
             # 3. Invalid empty CSV raises ValueError
             with self.assertRaises(ValueError):
                 metrics_import.import_metrics_csv("", db_path=db_path)
+
+
+class TestRenderQueuePool(unittest.TestCase):
+    def test_bounded_pool_persistence_error_and_storage_diag(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td) / "runtime"
+            rt.mkdir(parents=True, exist_ok=True)
+            db_path = rt / "state.db"
+            (rt / "assets").mkdir(parents=True, exist_ok=True)
+            (rt / "assets" / "sample.png").write_bytes(b"1234567890")
+
+            def fake_exec(kind: str, payload: dict) -> dict:
+                if payload.get("fail"):
+                    raise RuntimeError("simulated chrome crash")
+                return {"ok": True, "kind": kind, "rendered": 1}
+
+            pool = render_queue.RenderQueuePool(max_workers=1, executor=fake_exec, db_path=db_path)
+            j1 = pool.enqueue(platform="x", kind="x_card", payload={"main_post": "hello"})
+            j2 = pool.enqueue(platform="xiaohongshu", kind="xhs_cards", payload={"fail": True})
+            self.assertTrue(pool.wait_idle(timeout=5.0))
+
+            r1 = state_db.get_render_job(j1["id"], db_path=db_path)
+            r2 = state_db.get_render_job(j2["id"], db_path=db_path)
+            self.assertEqual(r1["status"], "done")
+            self.assertEqual(r1["result"]["rendered"], 1)
+            self.assertEqual(r2["status"], "error")
+            self.assertIn("simulated chrome crash", r2["error_message"])
+
+            diag = render_queue.get_storage_diagnostics(rt)
+            self.assertEqual(diag["assets_bytes"], 10)
+            self.assertGreater(diag["total_bytes"], 10)
 
 
 if __name__ == "__main__":

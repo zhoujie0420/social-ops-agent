@@ -33,9 +33,9 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.20**: Offline Signed Commercial License Key Verification (`core/licensing.py`, `/api/license/*`) and Team Activity Audit Log with CSV export (`audit_logs`, `/api/audit/logs`, `/api/audit/export`).
 - [x] **v1.21**: Automated Metrics Backfill Importers (`core/metrics_import.py`, `POST /api/metrics/import`) supporting X Analytics, Xiaohongshu, and Douyin Creator Center CSV exports with auto-detection, `万/k` parsing, `dry_run` preview, and smart upsert into `state_db`.
 - [x] **v1.22**: Commercial packaging & full README/docs sync covering the v1.11–v1.22 server publishing, residential Edge Worker, Auth/RBAC, White-Label, Brand Kit, Media Library, Overseas Plugins, Licensing, Audit Logs, and CSV backfill suite.
+- [x] **v1.23**: Bounded-concurrency Async Render Worker Pool (`core/render_queue.py`, `render_jobs` SQLite table, `/api/render/jobs`, `/api/render/enqueue`, `SOA_RENDER_WORKERS`) and `runtime/` storage diagnostics.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.23 — Optional PostgreSQL Storage Backend & Multi-Worker Rendering Queue**: Abstract `state_db` for optional PostgreSQL multi-tenant SaaS deployments and isolate heavy Chrome/Remotion renders into an asynchronous worker pool.
 - [ ] **v1.24 — Live Overseas API Publishers (TikTok / Instagram / YouTube Shorts)**: Add official OAuth 2.0 publishing adapters for the overseas plugins registered in `core/plugins.py`.
 
 ### Release ordering

@@ -122,6 +122,21 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             target TEXT,
             detail TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS render_jobs (
+            id TEXT PRIMARY KEY,
+            platform TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            step TEXT,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            result_json TEXT NOT NULL DEFAULT '{}',
+            error_message TEXT,
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_render_jobs_status ON render_jobs(status, created_at);
         """
     )
     conn.commit()
@@ -1455,3 +1470,111 @@ def export_audit_logs_csv(limit: int = 500, db_path: Path | None = None) -> tupl
     for r in rows:
         writer.writerow([r["id"], r["created_at"], r["actor"], r["role"], r["action"], r["target"], r["detail"]])
     return "social-ops-audit.csv", "text/csv; charset=utf-8", buf.getvalue()
+
+
+def _row_to_render_job(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    try:
+        d["payload"] = json.loads(d.pop("payload_json", "{}") or "{}")
+    except json.JSONDecodeError:
+        d["payload"] = {}
+    try:
+        d["result"] = json.loads(d.pop("result_json", "{}") or "{}")
+    except json.JSONDecodeError:
+        d["result"] = {}
+    return d
+
+
+def create_render_job(
+    *,
+    job_id: str,
+    platform: str,
+    kind: str,
+    payload: dict[str, Any] | None = None,
+    step: str = "排队等待渲染...",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO render_jobs (id, platform, kind, status, step, payload_json, created_at)
+            VALUES (?, ?, ?, 'queued', ?, ?, ?)
+            """,
+            (job_id, platform, kind, step[:200], json.dumps(payload or {}, ensure_ascii=False), now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM render_jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row_to_render_job(row)
+    finally:
+        conn.close()
+
+
+def update_render_job(
+    job_id: str,
+    *,
+    status: str | None = None,
+    step: str | None = None,
+    result: dict[str, Any] | None = None,
+    error_message: str | None = None,
+    started_at: str | None = None,
+    finished_at: str | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    conn = _connect(db_path)
+    try:
+        existing = conn.execute("SELECT id FROM render_jobs WHERE id = ?", (job_id,)).fetchone()
+        if not existing:
+            return None
+        sets: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            sets.append("status = ?")
+            params.append(status)
+        if step is not None:
+            sets.append("step = ?")
+            params.append(step[:240])
+        if result is not None:
+            sets.append("result_json = ?")
+            params.append(json.dumps(result, ensure_ascii=False))
+        if error_message is not None:
+            sets.append("error_message = ?")
+            params.append(error_message[:600])
+        if started_at is not None:
+            sets.append("started_at = ?")
+            params.append(started_at)
+        if finished_at is not None:
+            sets.append("finished_at = ?")
+            params.append(finished_at)
+        if not sets:
+            row = conn.execute("SELECT * FROM render_jobs WHERE id = ?", (job_id,)).fetchone()
+            return _row_to_render_job(row) if row else None
+        params.append(job_id)
+        conn.execute(f"UPDATE render_jobs SET {', '.join(sets)} WHERE id = ?", params)
+        conn.commit()
+        row = conn.execute("SELECT * FROM render_jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row_to_render_job(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_render_job(job_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    conn = _connect(db_path)
+    try:
+        row = conn.execute("SELECT * FROM render_jobs WHERE id = ?", (job_id,)).fetchone()
+        return _row_to_render_job(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_render_jobs(limit: int = 30, db_path: Path | None = None) -> list[dict[str, Any]]:
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT * FROM render_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (max(1, min(int(limit), 200)),),
+        ).fetchall()
+        return [_row_to_render_job(r) for r in rows]
+    finally:
+        conn.close()
