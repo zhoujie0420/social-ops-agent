@@ -65,4 +65,14 @@ export SOA_SCHEDULER_INTERVAL=300
 python3 core/agent_cli.py serve --host 127.0.0.1 --port 8787
 ```
 
+## 6. Overseas Official OAuth 2.0 Adapters (`core/overseas_publishers.py`)
+
+For cross-border DTC teams deploying on cloud servers, official overseas APIs are supported via environment-variable OAuth 2.0 tokens (with `dry_run: true` preview & compliance checks):
+- **TikTok Content Posting API (Inbox Draft)**: `SOA_TIKTOK_ACCESS_TOKEN`
+- **Instagram Graph API (2-step Container Publish)**: `SOA_IG_ACCESS_TOKEN`, `SOA_IG_USER_ID`
+- **YouTube Data API v3 (`#Shorts` Resumable Init)**: `SOA_YT_ACCESS_TOKEN`
+
+Endpoints: `GET /api/publish/overseas/status` and `POST /api/publish/overseas/dispatch`.
+
+
 

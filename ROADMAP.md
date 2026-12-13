@@ -34,9 +34,10 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.21**: Automated Metrics Backfill Importers (`core/metrics_import.py`, `POST /api/metrics/import`) supporting X Analytics, Xiaohongshu, and Douyin Creator Center CSV exports with auto-detection, `万/k` parsing, `dry_run` preview, and smart upsert into `state_db`.
 - [x] **v1.22**: Commercial packaging & full README/docs sync covering the v1.11–v1.22 server publishing, residential Edge Worker, Auth/RBAC, White-Label, Brand Kit, Media Library, Overseas Plugins, Licensing, Audit Logs, and CSV backfill suite.
 - [x] **v1.23**: Bounded-concurrency Async Render Worker Pool (`core/render_queue.py`, `render_jobs` SQLite table, `/api/render/jobs`, `/api/render/enqueue`, `SOA_RENDER_WORKERS`) and `runtime/` storage diagnostics.
+- [x] **v1.24**: Overseas Official OAuth 2.0 Publishing Adapters (`core/overseas_publishers.py`, `/api/publish/overseas/*`) for TikTok Content Posting API, Instagram Graph API (Reels/Image), and YouTube Data API v3 Shorts, with compliance checks, `dry_run` preview, and audit logging.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.24 — Live Overseas API Publishers (TikTok / Instagram / YouTube Shorts)**: Add official OAuth 2.0 publishing adapters for the overseas plugins registered in `core/plugins.py`.
+- [ ] **v1.25 — Production Docker Compose & Nginx HTTPS/Auth Hardening**: Add production-ready `docker-compose.prod.yml` overlay with Nginx reverse proxy headers, persistent volumes, scheduler/worker env presets, and backup cron examples.
 
 ### Release ordering
 1. Draft recovery comes first because it protects content when the browser closes or reloads unexpectedly.

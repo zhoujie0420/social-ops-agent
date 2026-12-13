@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import assets, auth, branding, guardrails, licensing, mcp_server, metrics_import, notifier, plugins, publisher, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import assets, auth, branding, guardrails, licensing, mcp_server, metrics_import, notifier, overseas_publishers, plugins, publisher, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -1532,6 +1532,81 @@ class TestRenderQueuePool(unittest.TestCase):
             diag = render_queue.get_storage_diagnostics(rt)
             self.assertEqual(diag["assets_bytes"], 10)
             self.assertGreater(diag["total_bytes"], 10)
+
+
+class TestOverseasPublishers(unittest.TestCase):
+    def test_compliance_dryrun_and_mocked_tiktok_instagram_dispatch(self) -> None:
+        import os
+
+        # 1. Banned pattern blocked before any network call
+        bad = overseas_publishers.dispatch_overseas_publish(
+            platform="tiktok",
+            caption="Use this hack for guaranteed viral growth",
+            dry_run=True,
+        )
+        self.assertFalse(bad["ok"])
+        self.assertFalse(bad["compliance"]["passed"])
+
+        # 2. YouTube Shorts dry-run auto-appends #Shorts and defaults to private
+        yt_dry = overseas_publishers.dispatch_overseas_publish(
+            platform="youtube_shorts",
+            title="Portable Espresso Field Test",
+            caption="Real 20-bar pressure test",
+            dry_run=True,
+        )
+        self.assertTrue(yt_dry["ok"])
+        self.assertIn("#Shorts", yt_dry["preview"]["metadata"]["snippet"]["title"])
+        self.assertEqual(yt_dry["preview"]["metadata"]["status"]["privacyStatus"], "private")
+
+        # 3. Mocked live TikTok + Instagram 2-step publish
+        def fake_opener(req, timeout):
+            if "open.tiktokapis.com" in req.full_url:
+                return 200, {}, json.dumps({"data": {"publish_id": "tt_pub_999"}}).encode("utf-8")
+            if req.full_url.endswith("/media"):
+                return 200, {}, json.dumps({"id": "ig_container_123"}).encode("utf-8")
+            if req.full_url.endswith("/media_publish"):
+                return 200, {}, json.dumps({"id": "ig_post_456"}).encode("utf-8")
+            raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+        orig_tt = os.environ.get("SOA_TIKTOK_ACCESS_TOKEN")
+        orig_ig = os.environ.get("SOA_IG_ACCESS_TOKEN")
+        orig_ig_uid = os.environ.get("SOA_IG_USER_ID")
+        try:
+            os.environ["SOA_TIKTOK_ACCESS_TOKEN"] = "tt_tok_test"
+            os.environ["SOA_IG_ACCESS_TOKEN"] = "ig_tok_test"
+            os.environ["SOA_IG_USER_ID"] = "178414000001"
+
+            tt_res = overseas_publishers.dispatch_overseas_publish(
+                platform="tiktok",
+                caption="Field test at 3000m elevation #espresso",
+                media_url="https://cdn.example.com/reel.mp4",
+                dry_run=False,
+                opener=fake_opener,
+            )
+            self.assertTrue(tt_res["ok"])
+            self.assertEqual(tt_res["external_id"], "tt_pub_999")
+
+            ig_res = overseas_publishers.dispatch_overseas_publish(
+                platform="instagram",
+                caption="Minimal desk setup breakdown #workflow",
+                media_url="https://cdn.example.com/reel.mp4",
+                media_type="REELS",
+                dry_run=False,
+                opener=fake_opener,
+            )
+            self.assertTrue(ig_res["ok"])
+            self.assertEqual(ig_res["creation_id"], "ig_container_123")
+            self.assertEqual(ig_res["external_id"], "ig_post_456")
+        finally:
+            for k, v in (
+                ("SOA_TIKTOK_ACCESS_TOKEN", orig_tt),
+                ("SOA_IG_ACCESS_TOKEN", orig_ig),
+                ("SOA_IG_USER_ID", orig_ig_uid),
+            ):
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 if __name__ == "__main__":

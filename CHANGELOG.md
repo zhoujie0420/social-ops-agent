@@ -2,6 +2,9 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.24.0] - 2026-12-13
+- **Overseas Official OAuth 2.0 Publishing Adapters (`core/overseas_publishers.py`, `/api/publish/overseas/*`)**: Added pure-stdlib OAuth 2.0 publishing adapters for **TikTok Content Posting API** (Inbox Draft `PULL_FROM_URL`), **Instagram Graph API** (2-step Container Create → Media Publish for Reels/Images), and **YouTube Data API v3** (`#Shorts` auto-tagging + `private` safe-default resumable upload init), complete with plugin compliance enforcement, `dry_run` previewing, masked env-var readiness status, audit logging, and docs in [docs/SERVER_PUBLISHING.md](docs/SERVER_PUBLISHING.md).
+
 ## [1.23.0] - 2026-12-13
 - **Bounded-Concurrency Async Render Worker Pool (`core/render_queue.py`, `render_jobs` SQLite table)**: Added a zero-dependency bounded render queue (`SOA_RENDER_WORKERS`, default 1, max 4) to prevent OOM spikes from concurrent Chromium/Remotion renders on VPS/Docker hosts, backed by persistent `render_jobs` status tracking (`queued` / `running` / `done` / `error`), `GET /api/render/jobs`, `POST /api/render/enqueue`, and `runtime/` storage diagnostics (`db_bytes`, `assets_bytes`, `handoff_bytes`, `total_mb`).
 

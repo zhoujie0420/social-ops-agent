@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, metrics_import, notifier, plugins, publisher, remote_browser, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, metrics_import, notifier, overseas_publishers, plugins, publisher, remote_browser, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -813,6 +813,34 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/publish/overseas/dispatch":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                dry = bool(body.get("dry_run"))
+                res = overseas_publishers.dispatch_overseas_publish(
+                    platform=str(body.get("platform") or ""),
+                    title=str(body.get("title") or ""),
+                    caption=str(body.get("caption") or ""),
+                    media_url=str(body.get("media_url") or ""),
+                    media_type=str(body.get("media_type") or "VIDEO"),
+                    privacy=str(body.get("privacy") or "private"),
+                    dry_run=dry,
+                )
+                if not dry and res.get("ok"):
+                    state_db.log_audit_event(
+                        actor=str(session_user.get("username") or "local"),
+                        role=str(session_user.get("role") or "operator"),
+                        action="overseas.publish",
+                        target=str(res.get("platform") or ""),
+                        detail=str(res.get("external_id") or res.get("upload_session_url") or "dispatched"),
+                    )
+                self._send_json(200 if res.get("ok") else 422, res)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
         if path == "/api/render/enqueue":
             body = self._read_json_body()
             if body is None:
@@ -928,6 +956,19 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
+        elif path == "/api/publish/overseas/status":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "demo_mode": True,
+                        "tiktok": {"configured": True, "token_masked": "demo...tt01", "env_vars": ["SOA_TIKTOK_ACCESS_TOKEN"]},
+                        "instagram": {"configured": True, "token_masked": "demo...ig02", "user_id_set": True, "env_vars": ["SOA_IG_ACCESS_TOKEN", "SOA_IG_USER_ID"]},
+                        "youtube_shorts": {"configured": False, "token_masked": "", "env_vars": ["SOA_YT_ACCESS_TOKEN"]},
+                    },
+                )
+            else:
+                self._send_json(200, overseas_publishers.get_overseas_publisher_status())
         elif path == "/api/render/jobs":
             if FORCE_DEMO_MODE:
                 self._send_json(
@@ -1355,6 +1396,34 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/publish/overseas/dispatch":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                dry = bool(body.get("dry_run"))
+                res = overseas_publishers.dispatch_overseas_publish(
+                    platform=str(body.get("platform") or ""),
+                    title=str(body.get("title") or ""),
+                    caption=str(body.get("caption") or ""),
+                    media_url=str(body.get("media_url") or ""),
+                    media_type=str(body.get("media_type") or "VIDEO"),
+                    privacy=str(body.get("privacy") or "private"),
+                    dry_run=dry,
+                )
+                if not dry and res.get("ok"):
+                    state_db.log_audit_event(
+                        actor=str(session_user.get("username") or "local"),
+                        role=str(session_user.get("role") or "operator"),
+                        action="overseas.publish",
+                        target=str(res.get("platform") or ""),
+                        detail=str(res.get("external_id") or res.get("upload_session_url") or "dispatched"),
+                    )
+                self._send_json(200 if res.get("ok") else 422, res)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             return
         if path == "/api/render/enqueue":
             body = self._read_json_body()
