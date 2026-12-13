@@ -1698,6 +1698,20 @@ class TestWorkbenchRouteSecurityAndDomIntegrity(unittest.TestCase):
         dups = {k: v for k, v in Counter(ids).items() if v > 1}
         self.assertEqual(dups, {}, f"Duplicate HTML IDs found in index.html: {dups}")
 
+        # Verify all getElementById references across modular JS files exist in index.html
+        html_id_set = set(ids)
+        for js_name in ("app.js", "commercial_ui.js"):
+            js_text = (REPO_ROOT / "web" / "static" / js_name).read_text(encoding="utf-8")
+            missing = sorted(set(re.findall(r'getElementById\(["\']([^"\']+)["\']\)', js_text)) - html_id_set)
+            self.assertEqual(missing, [], f"Missing HTML IDs referenced by {js_name}: {missing}")
+
+        # Verify modular script load order in index.html
+        pos_rec = html.index('/static/draft_recovery.js')
+        pos_app = html.index('/static/app.js')
+        pos_com = html.index('/static/commercial_ui.js')
+        self.assertLess(pos_rec, pos_app)
+        self.assertLess(pos_app, pos_com)
+
         srv = (REPO_ROOT / "web" / "server.py").read_text(encoding="utf-8")
         get_block = srv[srv.index("def do_GET"):srv.index("def do_POST")]
         for post_only in (

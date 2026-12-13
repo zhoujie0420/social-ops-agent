@@ -385,14 +385,25 @@ def cmd_maintain(args: argparse.Namespace) -> int:
         if not ok:
             all_ok = False
 
-    # 1. py_compile
-    py_files = [
+    # 1. py_compile (recursively covers web/routes/ and all Python packages)
+    py_files = sorted(
         str(p)
         for folder in ("core", "web", "tests", "scripts", "platforms/douyin/scripts")
-        for p in sorted((REPO_ROOT / folder).glob("*.py"))
-    ]
+        for p in (REPO_ROOT / folder).rglob("*.py")
+        if "__pycache__" not in p.parts
+    )
     r_pyc = subprocess.run([sys.executable, "-m", "py_compile", *py_files], cwd=str(REPO_ROOT), capture_output=True, text=True)
     record("py_compile", r_pyc.returncode == 0, f"{len(py_files)} files" if r_pyc.returncode == 0 else r_pyc.stderr.strip()[:200])
+
+    # 1b. JS syntax check via node --check (if node is installed)
+    js_files = sorted((REPO_ROOT / "web" / "static").glob("*.js"))
+    if js_files and shutil.which("node"):
+        js_errs: list[str] = []
+        for jf in js_files:
+            r_js = subprocess.run(["node", "--check", str(jf)], cwd=str(REPO_ROOT), capture_output=True, text=True)
+            if r_js.returncode != 0:
+                js_errs.append(f"{jf.name}: {(r_js.stderr or r_js.stdout).strip()[:120]}")
+        record("js_syntax", not js_errs, f"{len(js_files)} files" if not js_errs else "; ".join(js_errs))
 
     # 2. unittest
     r_ut = subprocess.run(

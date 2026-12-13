@@ -39,10 +39,10 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.26**: Fixed leaked `POST` routes in `do_GET` and duplicate `#publish-queue-card` / `#media-assets-card` DOM IDs; wired Studio Async Render Pool (`x_card` / `xhs_cards` / `douyin_video` + `runtime/` storage diagnostics) and Settings Overseas OAuth 2.0 Dispatch Console; added Instagram Reels container status polling and YouTube Shorts workspace MP4 resumable binary upload.
 - [x] **v1.27**: Hardened method-aware public auth routing (`POST /api/branding` admin-only, `GET /api/auth/users` admin-only), added full Team Member & 3-Role RBAC Management API/UI (`config/users.local.yaml` PBKDF2 CRUD with last-admin/self-delete guards & audit logging), and included `plugins.json` in workspace backup ZIP export/restore.
 - [x] **v1.28**: Modularized 24 commercial/RBAC/overseas/render/asset routes from `web/server.py` into `web/routes/commercial.py` (-402 lines), added 1-click workspace Media/Douyin MP4 picker (`list_overseas_media_candidates`), and added Douyin-to-Overseas adaptation (`POST /api/publish/overseas/adapt` + Studio/Settings bridge).
+- [x] **v1.29**: Extracted `web/routes/publishing.py` & `web/routes/calendar.py` (-320 more lines from `web/server.py`), split `web/static/commercial_ui.js` (819 lines) out of `web/static/app.js`, and upgraded `agent_cli.py maintain` with recursive `py_compile` + `node --check` JS syntax verification.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.29 — Complete Frontend/Backend Modularization & Request-Scoped Workspace Context**: Continue splitting Studio/Calendar/Creator routes & `web/static/app.js` modules, and isolate per-request workspace context for concurrent multi-user teams.
-- [ ] **v1.30 — Optional PostgreSQL Storage Backend**: Pluggable database adapter for multi-instance / high-concurrency SaaS deployments while keeping zero-config SQLite as default.
+- [ ] **v1.30 — Optional PostgreSQL Storage Backend & Request-Scoped Workspace Context**: Pluggable database adapter for multi-instance / high-concurrency SaaS deployments while keeping zero-config SQLite as default, plus request-scoped workspace isolation for concurrent multi-user teams.
 
 ### Release ordering
 1. Draft recovery comes first because it protects content when the browser closes or reloads unexpectedly.

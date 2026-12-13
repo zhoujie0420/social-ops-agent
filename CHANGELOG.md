@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.29.0] - 2026-12-13
+- **Publishing & Calendar Backend Route Extraction (`web/routes/publishing.py`, `web/routes/calendar.py`)**: Extracted 16 publishing pipeline, Edge Worker, calendar CRUD, batch-shift, and Markdown/CSV export routes out of `web/server.py` (-320 more lines; `web/server.py` reduced from 2,529 to ~1,743 lines across v1.28–v1.29).
+- **Frontend Modularization (`web/static/commercial_ui.js`)**: Extracted 819 lines of Commercial, Publishing Queue, Scheduler, Media Library, Render Pool, Overseas OAuth 2.0, License/Audit, and Team RBAC UI logic out of `web/static/app.js` into a dedicated zero-bundler script loaded cleanly before `bootstrapApp()`, plus automated DOM-ID integrity assertions across both JS modules in `tests/test_core.py`.
+- **Upgraded `agent_cli.py maintain`**: Switched Python compilation to recursive `rglob("*.py")` (automatically checking `web/routes/*.py`) and added automatic `node --check` syntax validation across all `web/static/*.js` modules.
+
 ## [1.28.0] - 2026-12-13
 - **Backend Route Modularization (`web/routes/commercial.py`)**: Extracted 24 commercial, Team RBAC, Overseas OAuth 2.0, Render Queue, Media Assets, Plugins, Metrics Import, License, Audit Log, Scheduler, Brand Kit, Branding, and Approval GET/POST routes out of monolithic `web/server.py` (-402 lines) into a clean dedicated route module.
 - **Douyin-to-Overseas One-Click Bridge & Workspace Media Picker (`core/overseas_publishers.py`, `/api/publish/overseas/adapt`, Studio & Settings UI)**:
