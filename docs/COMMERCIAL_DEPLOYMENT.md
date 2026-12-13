@@ -58,3 +58,14 @@ Configure via **配置与风控 → 🎨 白标品牌定制** (saved to gitignor
 - `SOA_BRAND_ACCENT` (6-digit hex, e.g. `#0ea5e9`)
 - `SOA_BRAND_LOGO_URL`
 - `SOA_BRAND_FOOTER` (printed in exported Markdown client reports)
+
+## 3. Offline Commercial License Keys & Audit Logs
+
+Issue a signed offline commercial license key (zero SaaS phone-home):
+
+```bash
+python3 -c 'from core import licensing; print(licensing.issue_license_key(licensee="Acme Agency", tier="agency", expires_at="2027-12-31", max_workspaces=25))'
+```
+
+Activate it via **配置与风控 → 📜 商业授权与团队审计日志** (stored in gitignored `config/license.local.key`) or by setting `SOA_LICENSE_KEY`. Team approvals, publishing confirmations, and license activations are recorded in `audit_logs` and exportable at `GET /api/audit/export`.
+

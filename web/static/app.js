@@ -25,6 +25,8 @@ const state = {
   brandKit: null,
   assets: [],
   pluginsData: null,
+  licenseStatus: null,
+  auditLogs: [],
   approvals: [],
   templates: null,
   presets: [],
@@ -3514,7 +3516,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, assetsData, pluginsData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, assetsData, pluginsData, licenseStatus, auditData, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -3534,6 +3536,8 @@ async function loadAll() {
     api("/api/brand-kit").catch(() => ({ configured: false })),
     api("/api/assets").catch(() => ({ assets: [] })),
     api("/api/plugins").catch(() => ({ enabled: [], plugins: [] })),
+    api("/api/license/status").catch(() => ({ edition: "community", valid: true })),
+    api("/api/audit/logs").catch(() => ({ logs: [] })),
     api("/api/templates"),
     api("/api/presets"),
   ]);
@@ -3558,6 +3562,8 @@ async function loadAll() {
   state.brandKit = brandKitData;
   state.assets = assetsData.assets || [];
   state.pluginsData = pluginsData;
+  state.licenseStatus = licenseStatus;
+  state.auditLogs = auditData.logs || [];
   state.templates = tplData;
   state.presets = presetsData.presets || [];
 
@@ -3570,6 +3576,7 @@ async function loadAll() {
   renderBrandKit();
   renderMediaAssets();
   renderOverseasPlugins();
+  renderLicenseAndAudit();
   renderOverview();
   renderDrafts();
   renderSkinSwatches();
@@ -4240,5 +4247,60 @@ document.getElementById("overseas-plugins-list")?.addEventListener("change", asy
   } catch (err) {
     cb.checked = !cb.checked;
     showToast(`切换失败：${err.message}`);
+  }
+});
+
+function renderLicenseAndAudit() {
+  const lic = state.licenseStatus || { edition: "community", license_type: "AGPL-3.0" };
+  const badge = document.getElementById("lic-edition-badge");
+  const note = document.getElementById("lic-meta-note");
+  if (badge) {
+    badge.textContent = lic.commercial ? `${String(lic.edition || "pro").toUpperCase()} 商业授权` : `Community (${lic.license_type || "AGPL-3.0"})`;
+    badge.className = `badge ${lic.commercial ? "badge-ok" : "badge-info"}`;
+  }
+  if (note) {
+    note.textContent = lic.commercial
+      ? `授权对象：${lic.licensee || "-"} · 有效期至：${lic.expires_at || "-"} · 工作区配额：${lic.workspace_count ?? "-"}/${lic.max_workspaces ?? "-"} · Key：${lic.key_masked || "-"}`
+      : "当前运行在开源社区版（AGPL-3.0）。如需商用闭源交付、白标买断或机构授权，可在此粘贴离线商业 License Key。";
+  }
+
+  const tbody = document.getElementById("audit-logs-body");
+  if (!tbody) return;
+  const logs = state.auditLogs || [];
+  tbody.innerHTML = logs.length
+    ? logs
+        .map(
+          (l) => `
+          <tr>
+            <td><span class="text-muted">${esc((l.created_at || "").replace("T", " ").slice(5, 16))}</span></td>
+            <td><strong>${esc(l.actor)}</strong> <span class="badge">${esc(l.role)}</span></td>
+            <td><code>${esc(l.action)}</code></td>
+            <td>${esc(l.target || "-")}</td>
+            <td>${esc(l.detail || "-")}</td>
+          </tr>
+        `
+        )
+        .join("")
+    : `<tr><td colspan="5" class="text-muted">暂无团队操作审计记录</td></tr>`;
+}
+
+document.getElementById("btn-lic-activate")?.addEventListener("click", async () => {
+  const input = document.getElementById("lic-key-input");
+  const key = input?.value.trim() || "";
+  if (!key) return showToast("请先粘贴离线签名商业 License Key");
+  try {
+    const res = await api("/api/license/activate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license_key: key }),
+    });
+    if (input) input.value = "";
+    state.licenseStatus = res;
+    const auditRes = await api("/api/audit/logs").catch(() => ({ logs: state.auditLogs }));
+    state.auditLogs = auditRes.logs || [];
+    renderLicenseAndAudit();
+    showToast(`🔑 已激活 ${res.edition} 商业授权（${res.licensee}）`);
+  } catch (err) {
+    showToast(`授权激活失败：${err.message}`);
   }
 });

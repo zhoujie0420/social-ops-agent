@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.20.0] - 2026-12-12
+- **Offline Signed Commercial License Verification (`core/licensing.py`, `/api/license/*`)**: Added zero-dependency HMAC-SHA256 signed offline license key issuance and verification (`SOA1.<payload>.<sig>`), supporting `pro` / `agency` / `enterprise` tiers with licensee, expiry, and workspace quota metadata while keeping Community (`AGPL-3.0`) mode unrestricted when unconfigured.
+- **Team Activity Audit Log & CSV Export (`audit_logs` in `core/state_db.py`, `/api/audit/logs`, `/api/audit/export`)**: Automatically records approvals, publish confirmations, and license activations with actor/role/timestamp, surfaced in Settings with one-click CSV export.
+
 ## [1.19.0] - 2026-12-12
 - **Per-Workspace Media Asset Library (`core/assets.py`, `/api/assets*`)**: Added isolated product photo, logo, and B-roll video storage under `runtime/assets/` with strict extension + magic-byte validation (`PNG/JPG/WebP/GIF/MP4/WebM`, 25 MB limit), tag filtering, 1-click `/media/assets/...` path copy, and an inline Media Library gallery in Studio.
 - **Overseas Platform Plugin Catalog (`core/plugins.py`, `/api/plugins*`)**: Added declarative overseas DTC platform plugin registry (`TikTok Short Video`, `Instagram Reels & Carousel`, `YouTube Shorts`) with per-workspace activation (`runtime/plugins.json`), compliance metadata, official API specifications, and Settings toggle cards.

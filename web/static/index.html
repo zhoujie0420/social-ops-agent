@@ -1157,6 +1157,38 @@
             <div class="card">
               <div class="card-head">
                 <div>
+                  <h2 class="card-title">📜 商业授权与团队审计日志（License &amp; Audit） <span id="lic-edition-badge" class="badge badge-info">Community (AGPL-3.0)</span></h2>
+                  <p class="card-sub">支持离线签名商业 License Key 激活（零联网回传），并记录团队审批与发布操作审计台账</p>
+                </div>
+                <a class="btn btn-secondary" href="/api/audit/export" download>⬇ 导出审计 CSV</a>
+              </div>
+              <div class="form-stack">
+                <div id="lic-meta-note" class="text-muted"></div>
+                <div class="btn-row">
+                  <input id="lic-key-input" class="text-input" type="password" placeholder="粘贴离线签名授权码 SOA1.xxx.xxx（仅管理员可激活）" style="flex:1;" />
+                  <button id="btn-lic-activate" class="btn btn-primary" type="button">🔑 激活商业授权</button>
+                </div>
+                <div class="divider"></div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>时间</th>
+                        <th>操作人 / 角色</th>
+                        <th>动作</th>
+                        <th>对象</th>
+                        <th>详情</th>
+                      </tr>
+                    </thead>
+                    <tbody id="audit-logs-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
                   <h2 class="card-title">多渠道推送中心（安全脱敏展示）</h2>
                   <p class="card-sub">接口绝不暴露真实 Webhook 与 Token，密钥配置在 gitignored 的 accounts.local.yaml 或环境变量</p>
                 </div>

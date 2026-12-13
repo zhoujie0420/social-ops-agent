@@ -30,9 +30,9 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.17**: Standalone zero-dependency Residential-IP Edge Publisher Worker CLI (`scripts/edge_worker.py`) for polling cloud `edge_worker` jobs, safely downloading staged media + `copy_text.txt`, opening local creator upload pages, and reporting publish outcomes back to the server.
 - [x] **v1.18**: Background Schedule Runner & Overdue Alerts (`core/scheduler.py`, `agent_cli.py tick`, `/api/scheduler/*`, optional `SOA_SCHEDULER_ENABLED=true` daemon, and Calendar dry-run/live trigger controls).
 - [x] **v1.19**: Per-workspace Media Asset Library (`core/assets.py` with magic-byte validated PNG/JPG/WebP/GIF/MP4/WebM uploads) and Overseas Platform Plugin Catalog (`core/plugins.py` for TikTok, Instagram Reels/Carousel, and YouTube Shorts).
+- [x] **v1.20**: Offline Signed Commercial License Key Verification (`core/licensing.py`, `/api/license/*`) and Team Activity Audit Log with CSV export (`audit_logs`, `/api/audit/logs`, `/api/audit/export`).
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.20 — Commercial License Key Verification & Audit Log Export**: Offline signed commercial License Key validation (`core/licensing.py`) for private agency deployments (workspace quota & expiry) plus exportable team activity audit logs.
 - [ ] **v1.21 — Automated Metrics Backfill Importers**: One-click CSV/JSON analytics importers for Xiaohongshu Creator Center exports and X Analytics CSVs to automate attribution win-rate updates.
 
 ### Release ordering

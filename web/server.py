@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, assets, auth, branding, demo_profiles, guardrails, notifier, plugins, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, notifier, plugins, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -813,6 +813,24 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/license/activate":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                res = licensing.save_license_key(str(body.get("license_key") or ""))
+                state_db.log_audit_event(
+                    actor=str(session_user.get("username") or "admin"),
+                    role=str(session_user.get("role") or "admin"),
+                    action="license.activate",
+                    target=str(res.get("edition") or ""),
+                    detail=f"licensee={res.get('licensee', '')}",
+                )
+                self._send_json(200, {"ok": True, **res})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
         if path == "/api/assets/upload":
             body = self._read_json_body(max_bytes=36_000_000)
             if body is None:
@@ -872,6 +890,51 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
+        elif path == "/api/license/status":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "edition": "agency",
+                        "license_type": "Commercial (Demo)",
+                        "valid": True,
+                        "commercial": True,
+                        "licensee": "Demo Agency Corp",
+                        "expires_at": "2027-12-31",
+                        "max_workspaces": 20,
+                        "key_masked": "SOA1.demo...0001",
+                        "demo_mode": True,
+                    },
+                )
+            else:
+                st = licensing.load_license_status()
+                ws_count = len(workspaces.list_workspaces().get("workspaces") or [])
+                self._send_json(200, {**st, "workspace_count": ws_count})
+        elif path == "/api/audit/logs":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "logs": [
+                            {"id": 1, "created_at": "2026-12-12T10:05:00+08:00", "actor": "ops_lily", "role": "operator", "action": "approval.submit", "target": "xiaohongshu", "detail": "提交小红书草稿审核（演示）"},
+                            {"id": 2, "created_at": "2026-12-12T11:30:00+08:00", "actor": "admin", "role": "admin", "action": "approval.decide", "target": "x", "detail": "approved · 文案合规通过（演示）"},
+                        ]
+                    },
+                )
+            else:
+                self._send_json(200, {"logs": state_db.list_audit_logs(limit=40)})
+        elif path == "/api/audit/export":
+            if FORCE_DEMO_MODE:
+                fname, ctype, content = "social-ops-audit-demo.csv", "text/csv; charset=utf-8", "id,created_at,actor,role,action,target,detail\n1,2026-12-12T10:05:00+08:00,ops_lily,operator,approval.submit,xiaohongshu,demo\n"
+            else:
+                fname, ctype, content = state_db.export_audit_logs_csv(limit=500)
+            raw = content.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
         elif path == "/api/assets":
             if FORCE_DEMO_MODE:
                 self._send_json(
@@ -1238,6 +1301,24 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/license/activate":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                res = licensing.save_license_key(str(body.get("license_key") or ""))
+                state_db.log_audit_event(
+                    actor=str(session_user.get("username") or "admin"),
+                    role=str(session_user.get("role") or "admin"),
+                    action="license.activate",
+                    target=str(res.get("edition") or ""),
+                    detail=f"licensee={res.get('licensee', '')}",
+                )
+                self._send_json(200, {"ok": True, **res})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
         if path == "/api/assets/upload":
             body = self._read_json_body(max_bytes=36_000_000)
             if body is None:
@@ -1315,6 +1396,13 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     submitted_by=str(session_user.get("username") or "local"),
                     comment=str(body.get("comment") or ""),
                 )
+                state_db.log_audit_event(
+                    actor=str(session_user.get("username") or "local"),
+                    role=str(session_user.get("role") or "operator"),
+                    action="approval.submit",
+                    target=f"{rec['platform']}:{rec['target_key']}",
+                    detail=str(body.get("comment") or rec.get("title") or ""),
+                )
                 self._send_json(200, {"ok": True, "approval": rec})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
@@ -1336,6 +1424,13 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     title=str(body.get("title") or ""),
                     reviewed_by=str(session_user.get("username") or "admin"),
                     comment=str(body.get("comment") or ""),
+                )
+                state_db.log_audit_event(
+                    actor=str(session_user.get("username") or "admin"),
+                    role=str(session_user.get("role") or "admin"),
+                    action="approval.decide",
+                    target=f"{rec['platform']}:{rec['target_key']}",
+                    detail=f"{decision} · {body.get('comment') or ''}".strip(" ·"),
                 )
                 self._send_json(200, {"ok": True, "approval": rec})
             except ValueError as exc:
@@ -1407,6 +1502,13 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     job_id,
                     external_url=str(body.get("external_url") or ""),
                     external_id=str(body.get("external_id") or ""),
+                )
+                state_db.log_audit_event(
+                    actor=str(session_user.get("username") or "local"),
+                    role=str(session_user.get("role") or "operator"),
+                    action="publish.confirm",
+                    target=job_id,
+                    detail=str(body.get("external_url") or "confirmed"),
                 )
                 self._send_json(200, res)
             except KeyError as exc:

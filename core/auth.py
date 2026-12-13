@@ -50,6 +50,7 @@ ADMIN_ONLY_PATHS = {
     "/api/workspaces/import",
     "/api/approvals/decide",
     "/api/branding",
+    "/api/license/activate",
     "/api/auth/users",
 }
 

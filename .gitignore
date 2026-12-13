@@ -1,6 +1,7 @@
 # Local runtime state & private account config (NEVER commit!)
 runtime/
 config/*.local.yaml
+config/*.local.key
 
 # Python virtual environments & cache
 .venv/

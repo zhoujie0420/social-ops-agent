@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import assets, auth, branding, guardrails, mcp_server, notifier, plugins, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import assets, auth, branding, guardrails, licensing, mcp_server, notifier, plugins, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -1397,6 +1397,64 @@ class TestAssetsAndOverseasPlugins(unittest.TestCase):
                     plugins.toggle_plugin("unknown_plat", True, rt)
             finally:
                 state_db.RUNTIME_DIR = orig_rt
+
+
+class TestLicensingAndAuditLogs(unittest.TestCase):
+    def test_license_issue_verify_expiry_and_audit_csv(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            lic_path = Path(td) / "license.local.key"
+            db_path = Path(td) / "audit.db"
+
+            # Default community mode
+            st0 = licensing.load_license_status(lic_path)
+            self.assertEqual(st0["edition"], "community")
+            self.assertFalse(st0["commercial"])
+
+            # Issue & verify valid agency key
+            key = licensing.issue_license_key(
+                licensee="Starlight MCN",
+                tier="agency",
+                expires_at="2027-12-31",
+                max_workspaces=25,
+                secret="unit-test-secret",
+            )
+            ver = licensing.verify_license_key(key, secret="unit-test-secret", today="2026-12-12")
+            self.assertTrue(ver["valid"])
+            self.assertEqual(ver["licensee"], "Starlight MCN")
+            self.assertEqual(ver["max_workspaces"], 25)
+
+            # Tampered key rejected
+            bad_sig = licensing.verify_license_key(key + "x", secret="unit-test-secret")
+            self.assertFalse(bad_sig["valid"])
+            self.assertEqual(bad_sig["reason"], "invalid_signature")
+
+            # Expired key rejected
+            exp = licensing.verify_license_key(key, secret="unit-test-secret", today="2028-01-01")
+            self.assertFalse(exp["valid"])
+            self.assertEqual(exp["reason"], "expired")
+
+            # Persist and reload
+            saved = licensing.save_license_key(key, path=lic_path, secret="unit-test-secret")
+            self.assertTrue(saved["commercial"])
+            self.assertEqual(saved["edition"], "agency")
+
+            # Audit log write, list, and CSV export
+            state_db.log_audit_event(
+                actor="admin",
+                role="admin",
+                action="license.activate",
+                target="agency",
+                detail="Starlight MCN",
+                db_path=db_path,
+            )
+            logs = state_db.list_audit_logs(limit=10, db_path=db_path)
+            self.assertEqual(len(logs), 1)
+            self.assertEqual(logs[0]["action"], "license.activate")
+            fname, ctype, csv_text = state_db.export_audit_logs_csv(db_path=db_path)
+            self.assertEqual(fname, "social-ops-audit.csv")
+            self.assertIn("text/csv", ctype)
+            self.assertIn("license.activate", csv_text)
+            self.assertIn("Starlight MCN", csv_text)
 
 
 if __name__ == "__main__":

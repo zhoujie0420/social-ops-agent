@@ -112,6 +112,16 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL,
             UNIQUE(platform, target_key)
         );
+
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            role TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target TEXT,
+            detail TEXT
+        );
         """
     )
     conn.commit()
@@ -1397,3 +1407,51 @@ def list_approvals(platform: str | None = None, db_path: Path | None = None) -> 
         return [dict(r) for r in rows]
     finally:
         conn.close()
+
+
+def log_audit_event(
+    *,
+    actor: str,
+    role: str,
+    action: str,
+    target: str = "",
+    detail: str = "",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO audit_logs (created_at, actor, role, action, target, detail)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (now, (actor or "local")[:80], (role or "admin")[:32], action[:80], (target or "")[:160], (detail or "")[:400]),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM audit_logs WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+    finally:
+        conn.close()
+
+
+def list_audit_logs(limit: int = 50, db_path: Path | None = None) -> list[dict[str, Any]]:
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?",
+            (max(1, min(int(limit), 500)),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def export_audit_logs_csv(limit: int = 500, db_path: Path | None = None) -> tuple[str, str, str]:
+    rows = list_audit_logs(limit=limit, db_path=db_path)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "created_at", "actor", "role", "action", "target", "detail"])
+    for r in rows:
+        writer.writerow([r["id"], r["created_at"], r["actor"], r["role"], r["action"], r["target"], r["detail"]])
+    return "social-ops-audit.csv", "text/csv; charset=utf-8", buf.getvalue()
