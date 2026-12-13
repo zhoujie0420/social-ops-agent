@@ -95,7 +95,8 @@ social-ops-agent/
 │   └── screenshots/                   # Sanitized Demo-Mode workbench screenshots
 ├── scripts/
 │   ├── edge_worker.py                 # Standalone zero-dependency residential-IP Edge Publisher Worker CLI
-│   └── backup_workspaces.py           # Automated multi-workspace sanitized ZIP backup & retention pruning CLI
+│   ├── backup_workspaces.py           # Automated multi-workspace sanitized ZIP backup & retention pruning CLI
+│   └── smoke_stack.py                 # 19-point E2E HTTP smoke verifier for local / Docker / VPS / PostgreSQL stacks
 ├── platforms/
 │   ├── x/                             # Read-only radar playbook, policy.json, 1200x675 card template, sidecar example
 │   ├── xiaohongshu/                   # Lifestyle 5-format playbook, policy.json, 900x1200 card template, sidecar example

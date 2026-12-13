@@ -28,7 +28,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core import __version__, assets, auth, branding, db_adapter, demo_profiles, guardrails, licensing, metrics_import, notifier, overseas_publishers, plugins, publisher, remote_browser, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
-from web.routes import calendar as calendar_routes, commercial as commercial_routes, publishing as publishing_routes  # noqa: E402
+from web.routes import calendar as calendar_routes, commercial as commercial_routes, creator as creator_routes, publishing as publishing_routes, workspaces_api as workspace_routes  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -856,91 +856,17 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"available": False, "active": False, "workspace": None} if FORCE_DEMO_MODE else remote_browser.status())
         elif publishing_routes.handle_get(self, path, demo_mode=FORCE_DEMO_MODE):
             return
-        elif path == "/api/presets":
-            if FORCE_DEMO_MODE:
-                self._send_json(200, {"presets": demo_profiles.get_demo_presets(DEMO_PROFILE)})
-            else:
-                self._send_json(200, {"presets": workspaces.list_presets()})
-        elif path == "/api/brand-kit":
-            if FORCE_DEMO_MODE:
-                self._send_json(
-                    200,
-                    {
-                        "configured": True,
-                        "brand_name": "Demo Brand Studio",
-                        "industry": "AI / DTC Consumer Tech",
-                        "target_audience": "效率控职场人与独立创作者",
-                        "brand_voice": "克制、实测数据导向、不说空洞营销套话",
-                        "product_facts": "本地优先、零封号风控闭环、13 套视觉模板秒级出图出片",
-                        "forbidden_claims": "全网第一、100%涨粉、永久免费",
-                        "default_cta": "评论区聊聊你的工作流",
-                    },
-                )
-            else:
-                self._send_json(200, workspaces.load_brand_kit())
-        elif path == "/api/workspaces":
-            self._send_json(200, _demo_workspaces_payload() if FORCE_DEMO_MODE else workspaces.list_workspaces())
-        elif path == "/api/workspaces/summary":
-            if FORCE_DEMO_MODE:
-                ws = _demo_workspaces_payload()
-                items = _demo_calendar_payload().get("items", [])
-                today_key = datetime.now().strftime("%Y-%m-%d")
-                scheduled_items = [item for item in items if str(item.get("status", "")).lower() == "scheduled"]
-                overdue_n = sum(1 for item in scheduled_items if str(item.get("date_key") or "")[:10] < today_key)
-                upcoming_n = max(0, len(scheduled_items) - overdue_n)
-                demo_counts = {
-                    "content_count": len(items),
-                    "draft_count": 3,
-                    "scheduled_count": len(scheduled_items),
-                    "upcoming_count": upcoming_n,
-                    "overdue_count": overdue_n,
-                    "published_count": sum(1 for item in items if str(item.get("status", "")).lower() == "published"),
-                    "pending_approvals": 1,
-                    "pending_publish_jobs": 2,
-                    "last_activity": datetime.now().astimezone().isoformat(timespec="seconds"),
-                    "brand_kit_ready": True,
-                    "warnings": [
-                        {"code": "pending_approval", "label": "1 篇待审核", "target_view": "studio"},
-                        {"code": "pending_publish", "label": "2 条待发布", "target_view": "studio"},
-                    ],
-                }
-                empty_counts = {
-                    "content_count": 0,
-                    "draft_count": 0,
-                    "scheduled_count": 0,
-                    "upcoming_count": 0,
-                    "overdue_count": 0,
-                    "published_count": 0,
-                    "pending_approvals": 0,
-                    "pending_publish_jobs": 0,
-                    "last_activity": "",
-                    "brand_kit_ready": False,
-                    "warnings": [{"code": "no_brand_kit", "label": "未配 Brand Kit", "target_view": "settings"}],
-                }
-                self._send_json(
-                    200,
-                    {
-                        "active": ws.get("active"),
-                        "demo_sample": True,
-                        "workspaces": [
-                            {**w, **(demo_counts if w.get("slug") == ws.get("active") else empty_counts)}
-                            for w in ws.get("workspaces", [])
-                        ],
-                    },
-                )
-            else:
-                self._send_json(200, workspaces.get_portfolio_health())
-        elif path == "/api/workspaces/export":
-            if FORCE_DEMO_MODE:
-                buf = io.BytesIO()
-                with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                    zf.writestr("demo_overview.json", json.dumps(_demo_overview_payload(), ensure_ascii=False, indent=2))
-                    zf.writestr("demo_calendar.json", json.dumps(_demo_calendar_payload(), ensure_ascii=False, indent=2))
-                self._send_bytes_download("demo-workspace-backup.zip", "application/zip", buf.getvalue())
-            else:
-                slug = (qs.get("slug") or [""])[0].strip().lower() or None
-                fname, zbytes = workspaces.export_workspace_zip(slug=slug)
-                self._send_bytes_download(fname, "application/zip", zbytes)
+        elif workspace_routes.handle_get(
+            self,
+            path,
+            qs,
+            demo_mode=FORCE_DEMO_MODE,
+            demo_profile=DEMO_PROFILE,
+            demo_workspaces_fn=_demo_workspaces_payload,
+            demo_calendar_fn=_demo_calendar_payload,
+            demo_overview_fn=_demo_overview_payload,
+        ):
+            return
         elif path == "/api/templates":
             self._send_json(200, renderer.get_template_catalog())
         elif calendar_routes.handle_get(
@@ -1070,6 +996,17 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         if publishing_routes.handle_post(self, path, session_user):
             return
         if calendar_routes.handle_post(self, path):
+            return
+        if creator_routes.handle_post(
+            self,
+            path,
+            runtime_root=req_runtime_root,
+            allowed_douyin_rates=ALLOWED_DOUYIN_RATES,
+            jobs_store=JOBS,
+            run_douyin_render_fn=_run_douyin_render_job,
+        ):
+            return
+        if workspace_routes.handle_post(self, path, on_workspace_changed=_stop_browser_session_on_workspace_change):
             return
         if path == "/api/studio/preview-html":
             body = self._read_json_body()
@@ -1267,158 +1204,6 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "results": safe_results,
                 },
             )
-        elif path == "/api/router/brief":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                task = router.build_multiplatform_brief(
-                    topic=str(body.get("topic") or ""),
-                    angle=str(body.get("angle") or ""),
-                    platforms=body.get("platforms") or ["x", "xiaohongshu", "douyin"],
-                )
-                self._send_json(200, task)
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/router/generate":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                task = router.generate_via_api(
-                    topic=str(body.get("topic") or ""),
-                    angle=str(body.get("angle") or ""),
-                    platforms=body.get("platforms") or ["x", "xiaohongshu", "douyin"],
-                    auto_repair=bool(body.get("auto_repair", True)),
-                )
-                self._send_json(200, task)
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-            except RuntimeError as exc:
-                self._send_json(502, {"error": str(exc)})
-        elif path == "/api/router/import-result":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            task_id = str(body.get("task_id") or "").strip()
-            raw_json = body.get("bundle") if body.get("bundle") is not None else str(body.get("raw_json") or "")
-            if not task_id:
-                self._send_json(400, {"error": "task_id is required"})
-                return
-            try:
-                task = router.import_agent_result(task_id, raw_json)
-                self._send_json(200, task)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/router/apply-x-draft":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            task_id = str(body.get("task_id") or "").strip()
-            try:
-                res = router.apply_x_draft(task_id)
-                self._send_json(200, res)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/router/dispatch-all":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            task_id = str(body.get("task_id") or "").strip()
-            try:
-                res = router.dispatch_task_to_studios(
-                    task_id,
-                    x_preset=str(body.get("x_preset") or ""),
-                    xhs_preset=str(body.get("xhs_preset") or ""),
-                )
-                if body.get("auto_render"):
-                    rendered: dict[str, Any] = {}
-                    dispatched = res.get("dispatched") or {}
-                    if dispatched.get("x"):
-                        try:
-                            x_draft = _safe_json_load(RUNTIME_ROOT / "x" / "current_draft.json") or {}
-                            rendered["x"] = renderer.render_x_card(x_draft)
-                        except Exception as exc:
-                            rendered["x_error"] = str(exc)
-                    if dispatched.get("xiaohongshu"):
-                        try:
-                            xhs_draft = _safe_json_load(RUNTIME_ROOT / "xiaohongshu" / "current_draft.json") or {}
-                            rendered["xiaohongshu"] = renderer.render_xhs_cards(xhs_draft)
-                        except Exception as exc:
-                            rendered["xiaohongshu_error"] = str(exc)
-                    if dispatched.get("douyin_episode") and body.get("render_douyin", True):
-                        ep_id = str(dispatched["douyin_episode"])
-                        ep_loaded = _safe_json_load(RUNTIME_ROOT / "douyin" / "drafts" / ep_id / "episode.json") or {}
-                        ep_voice = str(ep_loaded.get("voice") or "zh-CN-XiaoxiaoNeural")
-                        ep_rate = str(ep_loaded.get("rate") or "+28%")
-                        if ep_rate not in ALLOWED_DOUYIN_RATES:
-                            ep_rate = "+28%"
-                        job_id = f"job_{uuid.uuid4().hex[:8]}"
-                        JOBS[job_id] = {"job_id": job_id, "episode_id": ep_id, "status": "running", "step": "准备任务中...", "log_tail": ""}
-                        t = threading.Thread(target=_run_douyin_render_job, args=(job_id, ep_id, ep_voice, ep_rate), daemon=True)
-                        t.start()
-                        rendered["douyin_job_id"] = job_id
-                        rendered["douyin_episode"] = ep_id
-                    res["rendered"] = rendered
-                self._send_json(200, res)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/router/autofix-task":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            task_id = str(body.get("task_id") or "").strip()
-            try:
-                task = router.autofix_task_bundle(task_id)
-                self._send_json(200, task)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/router/apply-presets":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            task_id = str(body.get("task_id") or "").strip()
-            try:
-                task = router.apply_presets_to_task(
-                    task_id,
-                    x_preset=str(body.get("x_preset") or ""),
-                    xhs_preset=str(body.get("xhs_preset") or ""),
-                )
-                self._send_json(200, task)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/router/schedule-task":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            task_id = str(body.get("task_id") or "").strip()
-            sched_date = str(body.get("scheduled_date") or "").strip()
-            plats = body.get("platforms") if isinstance(body.get("platforms"), list) else None
-            try:
-                res = router.schedule_task_to_calendar(task_id, sched_date, platforms=plats)
-                self._send_json(200, res)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
         elif path == "/api/studio/x/render":
             body = self._read_json_body()
             if body is None:
@@ -1531,108 +1316,20 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                         obj["status"] = "published"
                         p_draft.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             self._send_json(200, res)
-        elif path == "/api/workspaces":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                entry = workspaces.create_workspace(
-                    slug=str(body.get("slug") or ""),
-                    name=str(body.get("name") or ""),
-                    description=str(body.get("description") or ""),
-                )
-                reg = workspaces.switch_workspace(entry["slug"])
-                _stop_browser_session_on_workspace_change()
-                self._send_json(200, {"ok": True, "created": entry, **reg})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/workspaces/switch":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                reg = workspaces.switch_workspace(str(body.get("slug") or "default"))
-                _stop_browser_session_on_workspace_change()
-                self._send_json(200, {"ok": True, **reg})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/tasks/delete":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                res = router.delete_task(str(body.get("task_id") or ""))
-                self._send_json(200, res)
-            except FileNotFoundError as exc:
-                self._send_json(404, {"error": str(exc)})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/workspaces/import":
-            body = self._read_json_body(max_bytes=28_000_000)
-            if body is None:
-                self._send_json(400, {"error": "Invalid or oversized JSON body (max 20 MB ZIP)"})
-                return
-            b64_raw = str(body.get("zip_base64") or "").strip()
-            if not b64_raw:
-                self._send_json(400, {"error": "zip_base64 is required"})
-                return
-            if "," in b64_raw and b64_raw.startswith("data:"):
-                b64_raw = b64_raw.split(",", 1)[1]
-            try:
-                raw_zip = base64.b64decode(b64_raw, validate=True)
-                res = workspaces.import_workspace_zip(
-                    raw_zip,
-                    target_slug=str(body.get("slug") or "").strip() or None,
-                    target_name=str(body.get("name") or "").strip() or None,
-                    overwrite=bool(body.get("overwrite")),
-                )
-                _stop_browser_session_on_workspace_change()
-                self._send_json(200, res)
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/workspaces/delete":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                reg = workspaces.delete_workspace(str(body.get("slug") or ""))
-                _stop_browser_session_on_workspace_change()
-                self._send_json(200, {"ok": True, **reg})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/presets":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            try:
-                presets = workspaces.save_preset(
-                    name=str(body.get("name") or ""),
-                    platform=str(body.get("platform") or ""),
-                    config=body.get("config") if isinstance(body.get("config"), dict) else {},
-                )
-                self._send_json(200, {"ok": True, "presets": presets})
-            except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
-        elif path == "/api/presets/delete":
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Invalid JSON body"})
-                return
-            presets = workspaces.delete_preset(
-                name=str(body.get("name") or ""),
-                platform=str(body.get("platform") or ""),
-            )
-            self._send_json(200, {"ok": True, "presets": presets})
         else:
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
     def do_PUT(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        req_ws, _req_runtime_root, ws_ok = self._resolve_request_workspace(qs)
+        if not ws_ok:
+            return
+        with workspaces.workspace_context(req_ws):
+            self._dispatch_put(path)
+
+    def _dispatch_put(self, path: str) -> None:
         if self._require_auth("PUT", path) is None:
             return
         if FORCE_DEMO_MODE:

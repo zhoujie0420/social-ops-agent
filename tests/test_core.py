@@ -1700,7 +1700,7 @@ class TestWorkbenchRouteSecurityAndDomIntegrity(unittest.TestCase):
 
         # Verify all getElementById references across modular JS files exist in index.html
         html_id_set = set(ids)
-        for js_name in ("app.js", "commercial_ui.js"):
+        for js_name in ("app.js", "calendar_ui.js", "commercial_ui.js"):
             js_text = (REPO_ROOT / "web" / "static" / js_name).read_text(encoding="utf-8")
             missing = sorted(set(re.findall(r'getElementById\(["\']([^"\']+)["\']\)', js_text)) - html_id_set)
             self.assertEqual(missing, [], f"Missing HTML IDs referenced by {js_name}: {missing}")
@@ -1708,9 +1708,11 @@ class TestWorkbenchRouteSecurityAndDomIntegrity(unittest.TestCase):
         # Verify modular script load order in index.html
         pos_rec = html.index('/static/draft_recovery.js')
         pos_app = html.index('/static/app.js')
+        pos_cal = html.index('/static/calendar_ui.js')
         pos_com = html.index('/static/commercial_ui.js')
         self.assertLess(pos_rec, pos_app)
-        self.assertLess(pos_app, pos_com)
+        self.assertLess(pos_app, pos_cal)
+        self.assertLess(pos_cal, pos_com)
 
         srv = (REPO_ROOT / "web" / "server.py").read_text(encoding="utf-8")
         get_block = srv[srv.index("def do_GET"):srv.index("def do_POST")]
@@ -2131,6 +2133,29 @@ class TestPluggableDbAdapterAndWorkspaceContext(unittest.TestCase):
                 state_db.RUNTIME_DIR = orig_state_rt
                 state_db.DEFAULT_DB_PATH = orig_state_db
                 server.FORCE_DEMO_MODE = orig_demo
+
+    def test_smoke_stack_cli_self_test_passes(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("smoke_stack", str(REPO_ROOT / "scripts" / "smoke_stack.py"))
+        mod = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(mod)
+
+        orig_demo = server.FORCE_DEMO_MODE
+        server.FORCE_DEMO_MODE = True
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.WorkbenchHandler)
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            res = mod.run_smoke_suite(f"http://127.0.0.1:{port}")
+            self.assertTrue(res["ok"], f"Smoke checks failed: {res}")
+            self.assertGreaterEqual(res["passed"], 18)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            server.FORCE_DEMO_MODE = orig_demo
 
 
 class TestWorkspaceBackupScript(unittest.TestCase):

@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.31.0] - 2026-12-13
+- **Creator & Workspace Backend Route Extraction (`web/routes/creator.py`, `web/routes/workspaces_api.py`)**: Extracted 20 Dual-Engine Creator Router, Task, Workspace, Brand Kit, and Preset GET/POST routes out of `web/server.py` (-303 more lines; total reduction from 2,529 to **1,474 lines**, `-42%`), and extended `X-SOA-Workspace` request-scoped context isolation to `do_PUT`.
+- **Frontend Calendar Module Extraction (`web/static/calendar_ui.js`)**: Extracted 480 lines of Calendar Month/Week/Agenda, Batch Date Shift, Report Export, and CSV Metrics Backfill UI logic out of `web/static/app.js` (reduced from 4,724 to **3,431 lines** across v1.29–v1.31).
+- **Zero-Dependency E2E Deployment Smoke CLI (`scripts/smoke_stack.py`)**: Added an 19-point HTTP smoke verification script validating `/health`, static modular JS assets, RBAC login, all modular read APIs, compliance check, and overseas `dry_run` dispatch — supporting live Docker/VPS URLs (`--url`, `--username`, `--password`, `--workspace`) as well as ephemeral CI `--self-test`.
+
 ## [1.30.0] - 2026-12-13
 - **Pluggable SQLite / Optional PostgreSQL Storage Adapter (`core/db_adapter.py`, `core/state_db.py`)**: Added a zero-dependency database adapter keeping built-in SQLite as the default while enabling PostgreSQL via `SOA_DATABASE_URL=postgresql://...` (`psycopg` or `psycopg2`), with automatic SQLite-to-PostgreSQL dialect translation (`SERIAL PRIMARY KEY`, `GREATEST`, `ON CONFLICT DO NOTHING`, `RETURNING id` -> `lastrowid`) and per-workspace schema isolation (`soa_<slug>`).
 - **Request-Scoped Workspace Context (`core/workspaces.py`, `web/server.py`)**: Added `contextvars`-backed `workspaces.workspace_context(slug)` and `X-SOA-Workspace` / `?workspace=` per-request routing so concurrent multi-user API requests can target isolated workspaces without mutating process-global paths; also fixed missing `state_db.get_db_path()` used by `RenderQueuePool` default DB resolution and surfaced `db_backend` + `workspace_context_supported` on `GET /health`.
