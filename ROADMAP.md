@@ -31,9 +31,10 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.18**: Background Schedule Runner & Overdue Alerts (`core/scheduler.py`, `agent_cli.py tick`, `/api/scheduler/*`, optional `SOA_SCHEDULER_ENABLED=true` daemon, and Calendar dry-run/live trigger controls).
 - [x] **v1.19**: Per-workspace Media Asset Library (`core/assets.py` with magic-byte validated PNG/JPG/WebP/GIF/MP4/WebM uploads) and Overseas Platform Plugin Catalog (`core/plugins.py` for TikTok, Instagram Reels/Carousel, and YouTube Shorts).
 - [x] **v1.20**: Offline Signed Commercial License Key Verification (`core/licensing.py`, `/api/license/*`) and Team Activity Audit Log with CSV export (`audit_logs`, `/api/audit/logs`, `/api/audit/export`).
+- [x] **v1.21**: Automated Metrics Backfill Importers (`core/metrics_import.py`, `POST /api/metrics/import`) supporting X Analytics, Xiaohongshu, and Douyin Creator Center CSV exports with auto-detection, `万/k` parsing, `dry_run` preview, and smart upsert into `state_db`.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.21 — Automated Metrics Backfill Importers**: One-click CSV/JSON analytics importers for Xiaohongshu Creator Center exports and X Analytics CSVs to automate attribution win-rate updates.
+- [ ] **v1.22 — Commercial Packaging & End-to-End Smoke Suite**: Add `README.md` commercial architecture & server publishing highlights, verify Docker Compose + Auth + Scheduler + Edge Worker end-to-end documentation, and polish onboarding checklists.
 
 ### Release ordering
 1. Draft recovery comes first because it protects content when the browser closes or reloads unexpectedly.

@@ -3076,6 +3076,47 @@ document.getElementById("btn-cal-toggle-add").addEventListener("click", () => {
     document.getElementById("cal-add-date").value = new Date().toISOString().slice(0, 10);
   }
 });
+
+document.getElementById("btn-cal-toggle-import")?.addEventListener("click", () => {
+  document.getElementById("cal-import-box")?.classList.toggle("hidden");
+});
+
+async function runCalendarCsvImport(dryRun) {
+  const fileInput = document.getElementById("cal-import-file");
+  const file = fileInput?.files?.[0];
+  if (!file) return showToast("请先选择一个平台导出的 .csv 文件");
+  const platform = document.getElementById("cal-import-plat")?.value || "auto";
+  const previewEl = document.getElementById("cal-import-preview");
+  try {
+    const csvText = await file.text();
+    const res = await api("/api/metrics/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform, csv_text: csvText, dry_run: dryRun }),
+    });
+    if (dryRun) {
+      const sample = (res.sample_rows || [])
+        .slice(0, 4)
+        .map((r) => `<li>[${esc(r.published_at)}] <strong>${esc(r.title)}</strong> — 浏览 ${r.views} / 赞 ${r.likes} / 藏 ${r.saves}</li>`)
+        .join("");
+      if (previewEl) {
+        previewEl.innerHTML = `<div>已识别平台：<strong>${esc(res.platform)}</strong> · 共解析 <strong>${res.row_count}</strong> 条记录：</div><ul style="margin:6px 0 0 18px;">${sample}</ul>`;
+      }
+      showToast(`🧪 CSV 解析通过（${res.platform} · ${res.row_count} 条）`);
+    } else {
+      fileInput.value = "";
+      if (previewEl) previewEl.innerHTML = "";
+      document.getElementById("cal-import-box")?.classList.add("hidden");
+      await loadAll();
+      showToast(`✅ 已回流 ${res.row_count} 条战报（更新 ${res.updated_count} / 新增 ${res.inserted_count}）`);
+    }
+  } catch (err) {
+    showToast(`导入失败：${err.message}`);
+  }
+}
+
+document.getElementById("btn-cal-import-preview")?.addEventListener("click", () => runCalendarCsvImport(true));
+document.getElementById("btn-cal-import-apply")?.addEventListener("click", () => runCalendarCsvImport(false));
 document.getElementById("btn-cal-add-save").addEventListener("click", async () => {
   try {
     await api("/api/calendar/schedule", {

@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, notifier, plugins, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, metrics_import, notifier, plugins, publisher, remote_browser, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
 STATIC_ROOT = (Path(__file__).resolve().parent / "static").resolve()
@@ -813,6 +813,30 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/metrics/import":
+            body = self._read_json_body(max_bytes=8_000_000)
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body or CSV too large"})
+                return
+            try:
+                dry = bool(body.get("dry_run"))
+                res = metrics_import.import_metrics_csv(
+                    csv_text=str(body.get("csv_text") or ""),
+                    platform=str(body.get("platform") or "auto"),
+                    dry_run=dry,
+                )
+                if not dry:
+                    state_db.log_audit_event(
+                        actor=str(session_user.get("username") or "local"),
+                        role=str(session_user.get("role") or "operator"),
+                        action="metrics.import",
+                        target=str(res.get("platform") or ""),
+                        detail=f"rows={res.get('row_count', 0)} updated={res.get('updated_count', 0)} inserted={res.get('inserted_count', 0)}",
+                    )
+                self._send_json(200, res)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
         if path == "/api/license/activate":
             body = self._read_json_body()
             if body is None:
@@ -1300,6 +1324,30 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/metrics/import":
+            body = self._read_json_body(max_bytes=8_000_000)
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body or CSV too large"})
+                return
+            try:
+                dry = bool(body.get("dry_run"))
+                res = metrics_import.import_metrics_csv(
+                    csv_text=str(body.get("csv_text") or ""),
+                    platform=str(body.get("platform") or "auto"),
+                    dry_run=dry,
+                )
+                if not dry:
+                    state_db.log_audit_event(
+                        actor=str(session_user.get("username") or "local"),
+                        role=str(session_user.get("role") or "operator"),
+                        action="metrics.import",
+                        target=str(res.get("platform") or ""),
+                        detail=f"rows={res.get('row_count', 0)} updated={res.get('updated_count', 0)} inserted={res.get('inserted_count', 0)}",
+                    )
+                self._send_json(200, res)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             return
         if path == "/api/license/activate":
             body = self._read_json_body()

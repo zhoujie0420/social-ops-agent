@@ -2,6 +2,9 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.21.0] - 2026-12-13
+- **Automated Metrics Backfill Importers (`core/metrics_import.py`, `POST /api/metrics/import`)**: Added a zero-dependency CSV analytics backfill engine supporting X Analytics (English), Xiaohongshu Creator Center (Chinese/UTF-8 BOM), and Douyin Creator Center CSV exports, with automatic platform/column detection, formatted number parsing (`1.5万` / `2.5k` / `1,234`), `dry_run` previewing, smart title/ID upsert into `state_db` without duplicating scheduled posts, audit logging, and an inline **📥 导入 CSV 战报** drawer in the Calendar view.
+
 ## [1.20.0] - 2026-12-12
 - **Offline Signed Commercial License Verification (`core/licensing.py`, `/api/license/*`)**: Added zero-dependency HMAC-SHA256 signed offline license key issuance and verification (`SOA1.<payload>.<sig>`), supporting `pro` / `agency` / `enterprise` tiers with licensee, expiry, and workspace quota metadata while keeping Community (`AGPL-3.0`) mode unrestricted when unconfigured.
 - **Team Activity Audit Log & CSV Export (`audit_logs` in `core/state_db.py`, `/api/audit/logs`, `/api/audit/export`)**: Automatically records approvals, publish confirmations, and license activations with actor/role/timestamp, surfaced in Settings with one-click CSV export.

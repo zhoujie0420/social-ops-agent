@@ -763,10 +763,34 @@
                   <button class="pill" data-plat="x">X</button>
                 </div>
                 <button id="btn-cal-toggle-add" class="btn btn-primary">＋ 新增排期</button>
+                <button id="btn-cal-toggle-import" class="btn btn-secondary" type="button">📥 导入 CSV 战报</button>
                 <label class="checkbox-inline"><input id="cal-export-month-only" type="checkbox" checked /> 仅导出本月</label>
                 <a id="btn-export-md" class="btn btn-secondary" href="/api/export/report?format=md" download>⬇ 导出 Markdown 周报</a>
                 <a id="btn-export-csv" class="btn btn-secondary" href="/api/export/report?format=csv" download>⬇ 导出 CSV 表格</a>
               </div>
+            </div>
+
+            <div id="cal-import-box" class="banner banner-info hidden">
+              <div class="form-grid-4">
+                <div class="form-field">
+                  <label>目标平台</label>
+                  <select id="cal-import-plat" class="select-input">
+                    <option value="auto">自动识别（按表头）</option>
+                    <option value="xiaohongshu">小红书创作者后台 CSV</option>
+                    <option value="x">X Analytics CSV</option>
+                    <option value="douyin">抖音创作者后台 CSV</option>
+                  </select>
+                </div>
+                <div class="form-field" style="grid-column: span 2;">
+                  <label>选择平台导出的 .csv 数据文件（支持中文/英文表头与“万/k”单位）</label>
+                  <input id="cal-import-file" class="text-input" type="file" accept=".csv,text/csv" style="padding:4px;" />
+                </div>
+                <div class="form-field" style="display:flex;align-items:flex-end;gap:8px;">
+                  <button id="btn-cal-import-preview" class="btn btn-secondary" type="button">🧪 预览解析</button>
+                  <button id="btn-cal-import-apply" class="btn btn-primary" type="button">✅ 确认回流</button>
+                </div>
+              </div>
+              <div id="cal-import-preview" class="text-muted mt-16" style="font-size:12px;"></div>
             </div>
 
             <div id="cal-add-form" class="banner banner-info hidden">

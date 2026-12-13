@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import assets, auth, branding, guardrails, licensing, mcp_server, notifier, plugins, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import assets, auth, branding, guardrails, licensing, mcp_server, metrics_import, notifier, plugins, publisher, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 from web import server  # noqa: E402
 
 
@@ -1455,6 +1455,52 @@ class TestLicensingAndAuditLogs(unittest.TestCase):
             self.assertIn("text/csv", ctype)
             self.assertIn("license.activate", csv_text)
             self.assertIn("Starlight MCN", csv_text)
+
+
+class TestMetricsCsvImporter(unittest.TestCase):
+    def test_x_xhs_douyin_csv_autodetect_dryrun_and_merge(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "metrics.db"
+
+            # 1. X Analytics English CSV
+            x_csv = (
+                "Post id,Date,Post text,Impressions,Likes,Replies,Bookmarks,Reposts\n"
+                "19001,2026-12-10,Real yields stayed sticky into close,2.5k,120,14,45,19\n"
+            )
+            dry_x = metrics_import.import_metrics_csv(x_csv, platform="auto", dry_run=True, db_path=db_path)
+            self.assertEqual(dry_x["platform"], "x")
+            self.assertEqual(dry_x["row_count"], 1)
+            self.assertEqual(dry_x["sample_rows"][0]["views"], 2500)
+            self.assertEqual(dry_x["sample_rows"][0]["saves"], 45)
+
+            live_x = metrics_import.import_metrics_csv(x_csv, platform="auto", dry_run=False, db_path=db_path)
+            self.assertEqual(live_x["inserted_count"], 1)
+
+            # 2. Xiaohongshu Chinese CSV with UTF-8 BOM + "万" unit + title merge into scheduled item
+            state_db.schedule_content_item(
+                platform="xiaohongshu",
+                title="下班后整理桌面的一天",
+                format_id="life_comic",
+                scheduled_date="2026-12-11",
+                db_path=db_path,
+            )
+            xhs_csv = (
+                "\ufeff笔记标题,发布时间,阅读量,点赞,评论,收藏\n"
+                "下班后整理桌面的一天,2026-12-11,1.5万,820,64,1200\n"
+            )
+            live_xhs = metrics_import.import_metrics_csv(xhs_csv, platform="auto", dry_run=False, db_path=db_path)
+            self.assertEqual(live_xhs["platform"], "xiaohongshu")
+            self.assertEqual(live_xhs["updated_count"], 1)
+            self.assertEqual(live_xhs["inserted_count"], 0)
+            xhs_items = state_db.list_calendar_items(platform="xiaohongshu", db_path=db_path)
+            self.assertEqual(len(xhs_items), 1)
+            self.assertEqual(xhs_items[0]["status"], "published")
+            self.assertEqual(xhs_items[0]["views"], 15000)
+            self.assertEqual(xhs_items[0]["saves"], 1200)
+
+            # 3. Invalid empty CSV raises ValueError
+            with self.assertRaises(ValueError):
+                metrics_import.import_metrics_csv("", db_path=db_path)
 
 
 if __name__ == "__main__":
