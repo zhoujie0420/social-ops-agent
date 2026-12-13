@@ -13,16 +13,41 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from core import db_adapter
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUNTIME_DIR = REPO_ROOT / "runtime"
 DEFAULT_DB_PATH = RUNTIME_DIR / "state.db"
 
 
-def _connect(db_path: Path | None = None) -> sqlite3.Connection:
-    path = Path(db_path) if db_path else DEFAULT_DB_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
-    conn.row_factory = sqlite3.Row
+def get_db_path(db_path: Path | None = None) -> Path:
+    """Resolve the SQLite DB path, respecting explicit overrides and request-scoped workspace context."""
+    if db_path is not None:
+        return Path(db_path)
+    try:
+        from core import workspaces  # noqa: WPS433
+
+        req_slug = workspaces.get_request_workspace_slug()
+        if req_slug:
+            ws_rt, _ = workspaces.get_workspace_paths(req_slug)
+            return ws_rt / "state.db"
+    except Exception:
+        pass
+    return DEFAULT_DB_PATH
+
+
+def _connect(db_path: Path | None = None, *, database_url: str | None = None) -> Any:
+    path = get_db_path(db_path)
+    # When an explicit local db_path is supplied without an explicit database_url, keep local SQLite isolation
+    eff_url = database_url if database_url is not None else ("" if db_path is not None else db_adapter.get_database_url())
+    ws_slug = "default"
+    try:
+        from core import workspaces  # noqa: WPS433
+
+        ws_slug = workspaces.get_current_workspace_slug()
+    except Exception:
+        pass
+    conn = db_adapter.connect(path, workspace_slug=ws_slug, database_url=eff_url)
     _init_schema(conn)
     return conn
 

@@ -9,9 +9,11 @@ import re
 import shutil
 import sqlite3
 import zipfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASE_RUNTIME_DIR = REPO_ROOT / "runtime"
@@ -20,6 +22,44 @@ EXAMPLE_CONFIG_PATH = REPO_ROOT / "config" / "accounts.example.yaml"
 REGISTRY_PATH = BASE_RUNTIME_DIR / "workspaces.json"
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,31}$")
+_REQUEST_WORKSPACE_CTX: ContextVar[str | None] = ContextVar("soa_request_workspace", default=None)
+
+
+def get_request_workspace_slug() -> str | None:
+    """Return the active request-scoped workspace slug if set via `workspace_context`, else None."""
+    return _REQUEST_WORKSPACE_CTX.get()
+
+
+def is_registered_workspace(slug: str) -> bool:
+    clean = (slug or "").strip().lower()
+    if not clean:
+        return False
+    reg = _load_registry()
+    return any(w.get("slug") == clean for w in reg["workspaces"])
+
+
+def get_current_workspace_slug() -> str:
+    """Return request-scoped workspace slug if set, otherwise the persisted active workspace."""
+    req = _REQUEST_WORKSPACE_CTX.get()
+    if req:
+        return req
+    return str(_load_registry().get("active") or "default")
+
+
+@contextmanager
+def workspace_context(slug: str | None) -> Iterator[str | None]:
+    """Bind a request-scoped workspace slug without mutating global module paths."""
+    clean = (slug or "").strip().lower() or None
+    if clean is None:
+        yield None
+        return
+    if not is_registered_workspace(clean):
+        raise ValueError(f"Workspace not found: {clean}")
+    token = _REQUEST_WORKSPACE_CTX.set(clean)
+    try:
+        yield clean
+    finally:
+        _REQUEST_WORKSPACE_CTX.reset(token)
 
 
 def get_workspace_paths(slug: str) -> tuple[Path, Path]:

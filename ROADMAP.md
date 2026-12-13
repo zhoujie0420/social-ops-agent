@@ -40,9 +40,11 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.27**: Hardened method-aware public auth routing (`POST /api/branding` admin-only, `GET /api/auth/users` admin-only), added full Team Member & 3-Role RBAC Management API/UI (`config/users.local.yaml` PBKDF2 CRUD with last-admin/self-delete guards & audit logging), and included `plugins.json` in workspace backup ZIP export/restore.
 - [x] **v1.28**: Modularized 24 commercial/RBAC/overseas/render/asset routes from `web/server.py` into `web/routes/commercial.py` (-402 lines), added 1-click workspace Media/Douyin MP4 picker (`list_overseas_media_candidates`), and added Douyin-to-Overseas adaptation (`POST /api/publish/overseas/adapt` + Studio/Settings bridge).
 - [x] **v1.29**: Extracted `web/routes/publishing.py` & `web/routes/calendar.py` (-320 more lines from `web/server.py`), split `web/static/commercial_ui.js` (819 lines) out of `web/static/app.js`, and upgraded `agent_cli.py maintain` with recursive `py_compile` + `node --check` JS syntax verification.
+- [x] **v1.30**: Added pluggable SQLite/PostgreSQL storage adapter (`core/db_adapter.py`, `SOA_DATABASE_URL`, per-workspace `soa_<slug>` schemas), request-scoped `contextvars` workspace context (`X-SOA-Workspace` / `?workspace=`), `state_db.get_db_path()` fix for default render pool DB pinning, and `/health` storage backend diagnostics.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.30 — Optional PostgreSQL Storage Backend & Request-Scoped Workspace Context**: Pluggable database adapter for multi-instance / high-concurrency SaaS deployments while keeping zero-config SQLite as default, plus request-scoped workspace isolation for concurrent multi-user teams.
+- [ ] **v1.31 — Studio & Creator Route Extraction**: Extract remaining Studio/Creator/Workspace routes from `web/server.py` and Studio JS tabs from `web/static/app.js` to finish modularization.
+- [ ] **v1.32 — Containerized E2E & PostgreSQL Integration Smoke Test**: Automated Docker Compose smoke script validating Workbench + Nginx + Selenium Browser + PostgreSQL stack on Docker-enabled CI/VPS hosts.
 
 ### Release ordering
 1. Draft recovery comes first because it protects content when the browser closes or reloads unexpectedly.

@@ -86,4 +86,13 @@ Schedule daily sanitized backups for all workspaces (keeps 14 days by default):
 30 3 * * * cd /opt/social-ops-agent && python3 scripts/backup_workspaces.py --out-dir ./backups --keep-days 14
 ```
 
+## 5. Optional PostgreSQL Backend & Request-Scoped Workspaces (`v1.30`)
+
+Built-in SQLite requires zero configuration and remains the default. For multi-instance or higher-concurrency SaaS deployments:
+
+1. Install a PostgreSQL DB-API driver (`pip install "psycopg[binary]"` or `pip install psycopg2-binary`).
+2. Set `SOA_DATABASE_URL=postgresql://user:pass@host:5432/social_ops_agent` in `.env`.
+3. `core/db_adapter.py` automatically translates schema/queries to PostgreSQL and isolates each brand workspace into its own schema (`soa_<workspace_slug>`).
+4. API clients and multi-user dashboards can target a specific workspace per request without mutating process-global state by passing `X-SOA-Workspace: <slug>` (or `?workspace=<slug>`). Verify active storage backend at `GET /health` (`db_backend`, `workspace_context_supported`).
+
 

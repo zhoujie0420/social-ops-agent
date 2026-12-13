@@ -1968,6 +1968,171 @@ class TestWorkbenchRouteSecurityAndDomIntegrity(unittest.TestCase):
                 server.FORCE_DEMO_MODE = orig_demo
 
 
+class TestPluggableDbAdapterAndWorkspaceContext(unittest.TestCase):
+    def test_postgres_sql_translation_and_mock_adapter(self) -> None:
+        from core import db_adapter
+
+        # 1. URL masking hides password
+        masked = db_adapter.mask_database_url("postgresql://soa:SuperSecret99@db.internal:5432/soa_prod")
+        self.assertNotIn("SuperSecret99", masked)
+        self.assertIn("soa:***@", masked)
+
+        # 2. Dialect translation checks
+        ddl_pg, ret_ddl = db_adapter.translate_sqlite_to_postgres("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT DEFAULT 'what?')")
+        self.assertIn("SERIAL PRIMARY KEY", ddl_pg)
+        self.assertIn("'what?'", ddl_pg)
+        self.assertFalse(ret_ddl)
+
+        upd_pg, _ = db_adapter.translate_sqlite_to_postgres("UPDATE content_items SET views = MAX(views, ?), title = ? WHERE id = ?")
+        self.assertIn("GREATEST(views, %s)", upd_pg)
+        self.assertEqual(upd_pg.count("%s"), 3)
+
+        ign_pg, ret_ign = db_adapter.translate_sqlite_to_postgres("INSERT OR IGNORE INTO reply_dedupe (platform, target_url) VALUES (?, ?)")
+        self.assertTrue(ign_pg.startswith("INSERT INTO reply_dedupe"))
+        self.assertIn("ON CONFLICT DO NOTHING", ign_pg)
+        self.assertFalse(ret_ign)
+
+        ins_pg, ret_ins = db_adapter.translate_sqlite_to_postgres("INSERT INTO audit_logs (actor) VALUES (?)")
+        self.assertTrue(ret_ins)
+        self.assertTrue(ins_pg.endswith("RETURNING id"))
+
+        # 3. Mock DB-API 2.0 PostgreSQL connection verifies schema isolation + dict rows + lastrowid
+        executed: list[tuple[str, tuple]] = []
+
+        class _MockCursor:
+            def __init__(self) -> None:
+                self.description = [("id",), ("actor",)]
+                self.rowcount = 1
+                self._rows: list[tuple] = []
+
+            def execute(self, sql: str, params: tuple = ()) -> None:
+                executed.append((sql, params))
+                if "RETURNING id" in sql:
+                    self._rows = [(42,)]
+                elif sql.strip().upper().startswith("SELECT"):
+                    self._rows = [(42, "admin")]
+
+            def fetchone(self):
+                return self._rows.pop(0) if self._rows else None
+
+            def fetchall(self):
+                out = list(self._rows)
+                self._rows.clear()
+                return out
+
+            def close(self) -> None:
+                pass
+
+        class _MockConn:
+            def cursor(self):
+                return _MockCursor()
+
+            def commit(self) -> None:
+                pass
+
+            def rollback(self) -> None:
+                pass
+
+            def close(self) -> None:
+                pass
+
+        conn = db_adapter.connect(
+            Path("/tmp/unused.db"),
+            workspace_slug="brand-alpha",
+            database_url="postgresql://u:p@localhost:5432/soa",
+            pg_connector=lambda _url: _MockConn(),
+        )
+        try:
+            self.assertEqual(conn.schema, "soa_brand_alpha")
+            self.assertTrue(any('CREATE SCHEMA IF NOT EXISTS "soa_brand_alpha"' in s for s, _ in executed))
+            self.assertTrue(any('SET search_path TO "soa_brand_alpha", public' in s for s, _ in executed))
+            cur = conn.execute("INSERT INTO audit_logs (actor) VALUES (?)", ("admin",))
+            self.assertEqual(cur.lastrowid, 42)
+            row = conn.execute("SELECT id, actor FROM audit_logs WHERE id = ?", (42,)).fetchone()
+            self.assertEqual(row, {"id": 42, "actor": "admin"})
+        finally:
+            conn.close()
+
+    def test_request_scoped_workspace_context_and_render_pool_default_db_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base_rt = Path(td) / "runtime"
+            orig_base = workspaces.BASE_RUNTIME_DIR
+            orig_reg = workspaces.REGISTRY_PATH
+            orig_state_rt = state_db.RUNTIME_DIR
+            orig_state_db = state_db.DEFAULT_DB_PATH
+            orig_demo = server.FORCE_DEMO_MODE
+            try:
+                workspaces.BASE_RUNTIME_DIR = base_rt
+                workspaces.REGISTRY_PATH = base_rt / "workspaces.json"
+                base_rt.mkdir(parents=True, exist_ok=True)
+                state_db.RUNTIME_DIR = base_rt
+                state_db.DEFAULT_DB_PATH = base_rt / "state.db"
+                server.FORCE_DEMO_MODE = False
+
+                workspaces.create_workspace("ws-alpha", "Alpha Brand")
+                workspaces.create_workspace("ws-beta", "Beta Brand")
+
+                # Schedule distinct items via workspace_context WITHOUT mutating global DEFAULT_DB_PATH
+                with workspaces.workspace_context("ws-alpha"):
+                    state_db.schedule_content_item(platform="x", title="Alpha Only Post", scheduled_date="2026-12-20")
+                with workspaces.workspace_context("ws-beta"):
+                    state_db.schedule_content_item(platform="x", title="Beta Only Post", scheduled_date="2026-12-21")
+                    # Also verify RenderQueuePool with db_path=None resolves state_db.get_db_path() cleanly
+                    pool = render_queue.RenderQueuePool(max_workers=1, executor=lambda k, p: {"ok": True, "kind": k})
+                    job = pool.enqueue(platform="x", kind="x_card", payload={"main_post": "ctx test"})
+                    self.assertTrue(pool.wait_idle(timeout=5.0))
+                    saved_job = state_db.get_render_job(job["id"])
+                    self.assertEqual(saved_job["status"], "done")
+
+                # Global default remains unchanged
+                self.assertEqual(state_db.get_db_path(), base_rt / "state.db")
+
+                # Live HTTP check: X-SOA-Workspace header isolates concurrent requests & /health reports db_backend
+                httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.WorkbenchHandler)
+                port = httpd.server_address[1]
+                t = threading.Thread(target=httpd.serve_forever, daemon=True)
+                t.start()
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                try:
+                    with opener.open(f"http://127.0.0.1:{port}/health", timeout=5) as rh:
+                        h = json.loads(rh.read().decode("utf-8"))
+                        self.assertEqual(h["db_backend"], "sqlite")
+                        self.assertTrue(h["workspace_context_supported"])
+
+                    req_a = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/calendar?month=2026-12",
+                        headers={"X-SOA-Workspace": "ws-alpha"},
+                    )
+                    with opener.open(req_a, timeout=5) as ra:
+                        items_a = json.loads(ra.read().decode("utf-8"))["items"]
+                        self.assertEqual([i["title"] for i in items_a], ["Alpha Only Post"])
+
+                    req_b = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/calendar?month=2026-12",
+                        headers={"X-SOA-Workspace": "ws-beta"},
+                    )
+                    with opener.open(req_b, timeout=5) as rb:
+                        items_b = json.loads(rb.read().decode("utf-8"))["items"]
+                        self.assertEqual([i["title"] for i in items_b], ["Beta Only Post"])
+
+                    req_bad = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/calendar?month=2026-12",
+                        headers={"X-SOA-Workspace": "nonexistent-ws"},
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_404:
+                        opener.open(req_bad, timeout=5)
+                    self.assertEqual(ctx_404.exception.code, 404)
+                finally:
+                    httpd.shutdown()
+                    httpd.server_close()
+            finally:
+                workspaces.BASE_RUNTIME_DIR = orig_base
+                workspaces.REGISTRY_PATH = orig_reg
+                state_db.RUNTIME_DIR = orig_state_rt
+                state_db.DEFAULT_DB_PATH = orig_state_db
+                server.FORCE_DEMO_MODE = orig_demo
+
+
 class TestWorkspaceBackupScript(unittest.TestCase):
     def test_backup_exports_all_workspaces_and_prunes_expired(self) -> None:
         import importlib.util

@@ -244,6 +244,7 @@ class RenderQueuePool:
             "active_workers": active,
             "queued_in_memory": self._q.qsize(),
             "storage": get_storage_diagnostics(),
+            "db": state_db.db_adapter.get_backend_info(),
             "jobs": jobs,
         }
 

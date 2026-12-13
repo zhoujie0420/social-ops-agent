@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core import __version__, assets, auth, branding, demo_profiles, guardrails, licensing, metrics_import, notifier, overseas_publishers, plugins, publisher, remote_browser, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
+from core import __version__, assets, auth, branding, db_adapter, demo_profiles, guardrails, licensing, metrics_import, notifier, overseas_publishers, plugins, publisher, remote_browser, render_queue, renderer, router, scheduler, state_db, workspaces  # noqa: E402
 from web.routes import calendar as calendar_routes, commercial as commercial_routes, publishing as publishing_routes  # noqa: E402
 
 RUNTIME_ROOT = (REPO_ROOT / "runtime").resolve()
@@ -780,10 +780,32 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _resolve_request_workspace(self, qs: dict[str, list[str]] | None = None) -> tuple[str | None, Path, bool]:
+        """Resolve optional request-scoped workspace via `X-SOA-Workspace` header or `?workspace=` query param."""
+        raw = (self.headers.get("X-SOA-Workspace") or "").strip().lower()
+        if not raw and qs:
+            raw = ((qs.get("workspace") or [""])[0] or "").strip().lower()
+        if not raw:
+            return None, RUNTIME_ROOT, True
+        if FORCE_DEMO_MODE:
+            return None, RUNTIME_ROOT, True
+        if not workspaces.is_registered_workspace(raw):
+            self._send_json(404, {"error": f"Workspace not found: {raw}"})
+            return None, RUNTIME_ROOT, False
+        ws_rt, _ = workspaces.get_workspace_paths(raw)
+        return raw, ws_rt, True
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+        req_ws, req_runtime_root, ws_ok = self._resolve_request_workspace(qs)
+        if not ws_ok:
+            return
+        with workspaces.workspace_context(req_ws):
+            self._dispatch_get(path, qs, req_runtime_root)
+
+    def _dispatch_get(self, path: str, qs: dict[str, list[str]], req_runtime_root: Path) -> None:
         if path in ("/", "/index.html"):
             self._handle_static("index.html")
             return
@@ -791,6 +813,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._handle_static(path[len("/static/"):])
             return
         if path == "/health":
+            db_info = db_adapter.get_backend_info()
             self._send_json(
                 200,
                 {
@@ -799,6 +822,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_mode": FORCE_DEMO_MODE,
                     "demo_profile": DEMO_PROFILE if FORCE_DEMO_MODE else None,
                     "auth_enabled": (not FORCE_DEMO_MODE) and auth.is_auth_enabled(),
+                    "db_backend": db_info["backend"],
+                    "workspace_context_supported": True,
                 },
             )
             return
@@ -821,7 +846,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
-        elif commercial_routes.handle_get(self, path, qs, demo_mode=FORCE_DEMO_MODE, runtime_root=RUNTIME_ROOT):
+        elif commercial_routes.handle_get(self, path, qs, demo_mode=FORCE_DEMO_MODE, runtime_root=req_runtime_root):
             return
         elif path == "/api/overview":
             self._send_json(200, _get_overview_payload())
@@ -961,8 +986,17 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": f"Unknown endpoint: {path}"})
 
     def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        req_ws, req_runtime_root, ws_ok = self._resolve_request_workspace(qs)
+        if not ws_ok:
+            return
+        with workspaces.workspace_context(req_ws):
+            self._dispatch_post(path, req_runtime_root)
+
+    def _dispatch_post(self, path: str, req_runtime_root: Path) -> None:
         global DEMO_PROFILE
-        path = urlparse(self.path).path
         if path == "/api/auth/login":
             if FORCE_DEMO_MODE or not auth.is_auth_enabled():
                 self._send_json(200, {"ok": True, "enabled": False, "user": {"username": "local", "role": "admin"}})
@@ -1031,7 +1065,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 },
             )
             return
-        if commercial_routes.handle_post(self, path, session_user, demo_mode=FORCE_DEMO_MODE, runtime_root=RUNTIME_ROOT):
+        if commercial_routes.handle_post(self, path, session_user, demo_mode=FORCE_DEMO_MODE, runtime_root=req_runtime_root):
             return
         if publishing_routes.handle_post(self, path, session_user):
             return

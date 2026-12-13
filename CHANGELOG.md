@@ -2,6 +2,10 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.30.0] - 2026-12-13
+- **Pluggable SQLite / Optional PostgreSQL Storage Adapter (`core/db_adapter.py`, `core/state_db.py`)**: Added a zero-dependency database adapter keeping built-in SQLite as the default while enabling PostgreSQL via `SOA_DATABASE_URL=postgresql://...` (`psycopg` or `psycopg2`), with automatic SQLite-to-PostgreSQL dialect translation (`SERIAL PRIMARY KEY`, `GREATEST`, `ON CONFLICT DO NOTHING`, `RETURNING id` -> `lastrowid`) and per-workspace schema isolation (`soa_<slug>`).
+- **Request-Scoped Workspace Context (`core/workspaces.py`, `web/server.py`)**: Added `contextvars`-backed `workspaces.workspace_context(slug)` and `X-SOA-Workspace` / `?workspace=` per-request routing so concurrent multi-user API requests can target isolated workspaces without mutating process-global paths; also fixed missing `state_db.get_db_path()` used by `RenderQueuePool` default DB resolution and surfaced `db_backend` + `workspace_context_supported` on `GET /health`.
+
 ## [1.29.0] - 2026-12-13
 - **Publishing & Calendar Backend Route Extraction (`web/routes/publishing.py`, `web/routes/calendar.py`)**: Extracted 16 publishing pipeline, Edge Worker, calendar CRUD, batch-shift, and Markdown/CSV export routes out of `web/server.py` (-320 more lines; `web/server.py` reduced from 2,529 to ~1,743 lines across v1.28–v1.29).
 - **Frontend Modularization (`web/static/commercial_ui.js`)**: Extracted 819 lines of Commercial, Publishing Queue, Scheduler, Media Library, Render Pool, Overseas OAuth 2.0, License/Audit, and Team RBAC UI logic out of `web/static/app.js` into a dedicated zero-bundler script loaded cleanly before `bootstrapApp()`, plus automated DOM-ID integrity assertions across both JS modules in `tests/test_core.py`.
