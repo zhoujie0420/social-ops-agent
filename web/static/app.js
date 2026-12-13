@@ -27,6 +27,7 @@ const state = {
   pluginsData: null,
   renderQueue: null,
   overseasStatus: null,
+  rbacUsers: { auth_enabled: false, users: [] },
   licenseStatus: null,
   auditLogs: [],
   approvals: [],
@@ -3559,7 +3560,7 @@ document.getElementById("btn-xhs-preset-delete")?.addEventListener("click", asyn
 async function loadAll() {
   const calQs = new URLSearchParams({ month: state.calMonth });
   if (state.calPlat !== "all") calQs.set("platform", state.calPlat);
-  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, assetsData, pluginsData, renderQueueData, overseasStatusData, licenseStatus, auditData, tplData, presetsData] = await Promise.all([
+  const [health, overview, drafts, hotTopics, policies, notifyStatus, llmStatus, setupStatus, tasksData, calData, wsData, wsSummary, browserStatus, publishStatus, schedulerStatus, approvalsData, brandKitData, assetsData, pluginsData, renderQueueData, overseasStatusData, rbacUsersData, licenseStatus, auditData, tplData, presetsData] = await Promise.all([
     api("/health").catch(() => ({})),
     api("/api/overview"),
     api("/api/drafts"),
@@ -3581,6 +3582,7 @@ async function loadAll() {
     api("/api/plugins").catch(() => ({ enabled: [], plugins: [] })),
     api("/api/render/jobs").catch(() => ({ max_workers: 1, active_workers: 0, queued_in_memory: 0, jobs: [] })),
     api("/api/publish/overseas/status").catch(() => ({})),
+    api("/api/auth/users").catch(() => ({ auth_enabled: false, users: [], restricted: true })),
     api("/api/license/status").catch(() => ({ edition: "community", valid: true })),
     api("/api/audit/logs").catch(() => ({ logs: [] })),
     api("/api/templates"),
@@ -3609,6 +3611,7 @@ async function loadAll() {
   state.pluginsData = pluginsData;
   state.renderQueue = renderQueueData;
   state.overseasStatus = overseasStatusData;
+  state.rbacUsers = rbacUsersData;
   state.licenseStatus = licenseStatus;
   state.auditLogs = auditData.logs || [];
   state.templates = tplData;
@@ -3625,6 +3628,7 @@ async function loadAll() {
   renderRenderQueueStatus();
   renderOverseasPlugins();
   renderOverseasPublisherPanel();
+  renderRbacUsers();
   renderLicenseAndAudit();
   renderOverview();
   renderDrafts();
@@ -4544,5 +4548,117 @@ document.getElementById("btn-ov-refresh")?.addEventListener("click", async () =>
     showToast("↻ 已刷新海外 OAuth 2.0 令牌状态");
   } catch (err) {
     showToast(`刷新失败：${err.message}`);
+  }
+});
+
+function renderRbacUsers() {
+  const data = state.rbacUsers || { auth_enabled: false, users: [] };
+  const badge = document.getElementById("rbac-mode-badge");
+  const tbody = document.getElementById("rbac-users-body");
+  if (badge) {
+    if (data.restricted) {
+      badge.textContent = "仅管理员可见";
+      badge.className = "badge badge-warn";
+    } else if (data.auth_enabled) {
+      badge.textContent = `登录鉴权已启用 · ${(data.users || []).length} 人`;
+      badge.className = "badge badge-ok";
+    } else {
+      badge.textContent = "单人免密模式（未配置成员）";
+      badge.className = "badge badge-info";
+    }
+  }
+  if (!tbody) return;
+  if (data.restricted) {
+    tbody.innerHTML = `<tr><td colspan="5" class="text-muted">当前角色无权查看或管理团队成员（仅 admin 可操作）</td></tr>`;
+    return;
+  }
+  const users = data.users || [];
+  if (!users.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="text-muted">暂无本地团队账号；可直接在上方创建 admin / operator / viewer 成员</td></tr>`;
+    return;
+  }
+  const roleBadge = { admin: "badge-err", operator: "badge-info", viewer: "badge-ok" };
+  tbody.innerHTML = users
+    .map(
+      (u) => `
+      <tr>
+        <td><code>${esc(u.username)}</code></td>
+        <td>${esc(u.display_name || u.username)}</td>
+        <td><span class="badge ${roleBadge[u.role] || "badge-info"}">${esc(u.role)}</span></td>
+        <td><span class="text-muted">${u.source === "env" ? "环境变量引导" : "users.local.yaml"}</span></td>
+        <td>
+          <div class="btn-row">
+            <button class="btn btn-ghost btn-usr-fill" type="button" data-username="${esc(u.username)}" data-display="${esc(u.display_name || "")}" data-role="${esc(u.role)}">✏️ 编辑</button>
+            ${u.source === "file" ? `<button class="btn btn-ghost btn-usr-del" type="button" data-username="${esc(u.username)}">🗑 删除</button>` : ""}
+          </div>
+        </td>
+      </tr>
+    `
+    )
+    .join("");
+}
+
+document.getElementById("btn-users-refresh")?.addEventListener("click", async () => {
+  try {
+    state.rbacUsers = await api("/api/auth/users");
+    renderRbacUsers();
+    showToast("↻ 已刷新团队成员列表");
+  } catch (err) {
+    showToast(`刷新失败：${err.message}`);
+  }
+});
+
+document.getElementById("btn-usr-save")?.addEventListener("click", async () => {
+  const username = document.getElementById("usr-edit-username")?.value.trim() || "";
+  const display_name = document.getElementById("usr-edit-display")?.value.trim() || "";
+  const role = document.getElementById("usr-edit-role")?.value || "operator";
+  const password = document.getElementById("usr-edit-password")?.value || "";
+  if (!username) return showToast("请填写用户名");
+  try {
+    const res = await api("/api/auth/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, display_name, role, password }),
+    });
+    state.rbacUsers = { auth_enabled: res.auth_enabled, users: res.users || [] };
+    if (document.getElementById("usr-edit-password")) document.getElementById("usr-edit-password").value = "";
+    renderRbacUsers();
+    const auditRes = await api("/api/audit/logs").catch(() => ({ logs: state.auditLogs }));
+    state.auditLogs = auditRes.logs || [];
+    renderLicenseAndAudit();
+    showToast(`✅ 已保存成员 ${username}（${role}）`);
+  } catch (err) {
+    showToast(`保存成员失败：${err.message}`);
+  }
+});
+
+document.getElementById("rbac-users-body")?.addEventListener("click", async (e) => {
+  const fillBtn = e.target.closest(".btn-usr-fill");
+  if (fillBtn) {
+    if (document.getElementById("usr-edit-username")) document.getElementById("usr-edit-username").value = fillBtn.dataset.username || "";
+    if (document.getElementById("usr-edit-display")) document.getElementById("usr-edit-display").value = fillBtn.dataset.display || "";
+    if (document.getElementById("usr-edit-role")) document.getElementById("usr-edit-role").value = fillBtn.dataset.role || "operator";
+    if (document.getElementById("usr-edit-password")) document.getElementById("usr-edit-password").value = "";
+    showToast(`已载入成员 ${fillBtn.dataset.username}，修改角色或重设密码后点击保存`);
+    return;
+  }
+  const delBtn = e.target.closest(".btn-usr-del");
+  if (!delBtn) return;
+  const uname = delBtn.dataset.username || "";
+  if (!window.confirm(`确定删除成员账号「${uname}」吗？`)) return;
+  try {
+    const res = await api("/api/auth/users/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: uname }),
+    });
+    state.rbacUsers = { auth_enabled: res.auth_enabled, users: res.users || [] };
+    renderRbacUsers();
+    const auditRes = await api("/api/audit/logs").catch(() => ({ logs: state.auditLogs }));
+    state.auditLogs = auditRes.logs || [];
+    renderLicenseAndAudit();
+    showToast(`🗑 已删除成员 ${uname}`);
+  } catch (err) {
+    showToast(`删除成员失败：${err.message}`);
   }
 });

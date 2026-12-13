@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -29,17 +30,26 @@ SESSION_SECRET_PATH = REPO_ROOT / "runtime" / ".session_secret"
 SESSION_COOKIE_NAME = "soa_session"
 SESSION_TTL_SECONDS = 7 * 24 * 3600
 VALID_ROLES = ("admin", "operator", "viewer")
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,31}$")
 
-# Routes always accessible without a user session
-PUBLIC_PATHS = {
+# Method-aware public routes accessible without a user session
+PUBLIC_GET_PATHS = {
     "/health",
     "/api/auth/status",
-    "/api/auth/login",
-    "/api/auth/logout",
     "/api/branding",
 }
+PUBLIC_POST_PATHS = {
+    "/api/auth/login",
+    "/api/auth/logout",
+}
+PUBLIC_PATHS = PUBLIC_GET_PATHS | PUBLIC_POST_PATHS
 
-# Routes restricted to admin only (secrets, destructive workspace ops, approvals decision, branding)
+# Read routes restricted to admin only
+ADMIN_ONLY_READ_PATHS = {
+    "/api/auth/users",
+}
+
+# Write routes restricted to admin only (secrets, destructive workspace ops, approvals decision, branding, users)
 ADMIN_ONLY_PATHS = {
     "/api/notify/config",
     "/api/llm/config",
@@ -52,7 +62,18 @@ ADMIN_ONLY_PATHS = {
     "/api/branding",
     "/api/license/activate",
     "/api/auth/users",
+    "/api/auth/users/delete",
 }
+
+
+def is_public_request(method: str, path: str) -> bool:
+    """Return True only when the specific (method, path) pair is intentionally public."""
+    m = (method or "GET").upper()
+    if m in ("GET", "HEAD", "OPTIONS"):
+        return path in PUBLIC_GET_PATHS
+    if m == "POST":
+        return path in PUBLIC_POST_PATHS
+    return False
 
 
 def hash_password(password: str, *, salt_hex: str | None = None, iterations: int = 200_000) -> str:
@@ -150,29 +171,63 @@ def _strip_scalar(raw: str) -> str:
     return val
 
 
-def load_users(path: Path | None = None) -> dict[str, dict[str, str]]:
-    """Load users from config/users.local.yaml + optional SOA_ADMIN_PASSWORD env bootstrap."""
+def _yaml_quote(value: str) -> str:
+    return (value or "").replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").strip()
+
+
+def _load_file_users(path: Path | None = None) -> dict[str, dict[str, str]]:
     target = path or USERS_CONFIG_PATH
     users: dict[str, dict[str, str]] = {}
+    if not target.exists():
+        return users
+    current_user: str | None = None
+    for raw_line in target.read_text(encoding="utf-8").splitlines():
+        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        line = raw_line.strip()
+        if indent == 0:
+            current_user = None
+            continue
+        if indent == 2 and line.endswith(":"):
+            current_user = line[:-1].strip()
+            users[current_user] = {
+                "username": current_user,
+                "role": "operator",
+                "password_hash": "",
+                "display_name": current_user,
+            }
+        elif current_user and indent >= 4 and ":" in line:
+            k, v = line.split(":", 1)
+            key = k.strip()
+            if key in ("role", "password_hash", "display_name"):
+                users[current_user][key] = _strip_scalar(v)
+    return users
 
-    if target.exists():
-        current_user: str | None = None
-        for raw_line in target.read_text(encoding="utf-8").splitlines():
-            if not raw_line.strip() or raw_line.lstrip().startswith("#"):
-                continue
-            indent = len(raw_line) - len(raw_line.lstrip(" "))
-            line = raw_line.strip()
-            if indent == 0:
-                current_user = None
-                continue
-            if indent == 2 and line.endswith(":"):
-                current_user = line[:-1].strip()
-                users[current_user] = {"username": current_user, "role": "operator", "password_hash": "", "display_name": current_user}
-            elif current_user and indent >= 4 and ":" in line:
-                k, v = line.split(":", 1)
-                key = k.strip()
-                if key in ("role", "password_hash", "display_name"):
-                    users[current_user][key] = _strip_scalar(v)
+
+def _write_file_users(users: dict[str, dict[str, str]], path: Path | None = None) -> None:
+    target = path or USERS_CONFIG_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["# Managed by social-ops-agent RBAC user manager (gitignored)", "users:"]
+    for uname in sorted(users.keys()):
+        u = users[uname]
+        role = u.get("role") if u.get("role") in VALID_ROLES else "operator"
+        dname = _yaml_quote(u.get("display_name") or uname)
+        phash = _yaml_quote(u.get("password_hash") or "")
+        lines.append(f"  {uname}:")
+        lines.append(f"    role: {role}")
+        lines.append(f'    display_name: "{dname}"')
+        lines.append(f'    password_hash: "{phash}"')
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+
+
+def load_users(path: Path | None = None) -> dict[str, dict[str, str]]:
+    """Load users from config/users.local.yaml + optional SOA_ADMIN_PASSWORD env bootstrap."""
+    users = _load_file_users(path)
 
     env_admin_pw = (os.environ.get("SOA_ADMIN_PASSWORD") or "").strip()
     if env_admin_pw:
@@ -184,6 +239,105 @@ def load_users(path: Path | None = None) -> dict[str, dict[str, str]]:
             "display_name": "管理员",
         }
     return users
+
+
+def list_users(path: Path | None = None) -> list[dict[str, str]]:
+    """Return sanitized user records (never exposing password hashes)."""
+    file_users = _load_file_users(path)
+    merged = load_users(path)
+    env_admin_pw = (os.environ.get("SOA_ADMIN_PASSWORD") or "").strip()
+    env_admin_user = ((os.environ.get("SOA_ADMIN_USER") or "admin").strip() or "admin") if env_admin_pw else ""
+    out: list[dict[str, str]] = []
+    for uname in sorted(merged.keys()):
+        u = merged[uname]
+        src = "env" if uname == env_admin_user else ("file" if uname in file_users else "env")
+        out.append(
+            {
+                "username": uname,
+                "role": u.get("role") if u.get("role") in VALID_ROLES else "operator",
+                "display_name": u.get("display_name") or uname,
+                "source": src,
+            }
+        )
+    return out
+
+
+def upsert_user(
+    *,
+    username: str,
+    role: str = "operator",
+    display_name: str = "",
+    password: str = "",
+    path: Path | None = None,
+) -> dict[str, str]:
+    """Create or update a local RBAC user in config/users.local.yaml."""
+    clean_user = (username or "").strip()
+    if not USERNAME_RE.match(clean_user):
+        raise ValueError("用户名需为 2-32 位字母/数字，可含 . _ - 且须以字母或数字开头")
+    clean_role = (role or "operator").strip().lower()
+    if clean_role not in VALID_ROLES:
+        raise ValueError(f"不支持的角色：{role}（可选：admin / operator / viewer）")
+
+    file_users = _load_file_users(path)
+    existing = file_users.get(clean_user)
+    clean_pw = password or ""
+
+    if existing is None and len(clean_pw) < 8:
+        raise ValueError("新账号密码至少需要 8 位字符")
+    if existing is not None and clean_pw and len(clean_pw) < 8:
+        raise ValueError("重置密码至少需要 8 位字符")
+
+    # Prevent demoting the last remaining admin
+    if existing is not None and existing.get("role") == "admin" and clean_role != "admin":
+        all_users = load_users(path)
+        other_admins = [u for k, u in all_users.items() if k != clean_user and u.get("role") == "admin"]
+        if not other_admins:
+            raise ValueError("不能降级最后一个管理员账号，请先创建其他管理员")
+
+    pw_hash = hash_password(clean_pw) if clean_pw else str((existing or {}).get("password_hash") or "")
+    if not pw_hash:
+        raise ValueError("账号缺少密码哈希，请设置至少 8 位密码")
+
+    file_users[clean_user] = {
+        "username": clean_user,
+        "role": clean_role,
+        "display_name": (display_name or "").strip() or (existing or {}).get("display_name") or clean_user,
+        "password_hash": pw_hash,
+    }
+    _write_file_users(file_users, path)
+    return {
+        "username": clean_user,
+        "role": clean_role,
+        "display_name": file_users[clean_user]["display_name"],
+        "source": "file",
+    }
+
+
+def delete_user(username: str, *, actor: str = "", path: Path | None = None) -> dict[str, Any]:
+    """Delete a file-managed user from config/users.local.yaml safely."""
+    clean_user = (username or "").strip()
+    if not clean_user:
+        raise ValueError("username is required")
+    if actor and clean_user == actor.strip():
+        raise ValueError("不能删除当前正在登录的管理员账号")
+
+    file_users = _load_file_users(path)
+    if clean_user not in file_users:
+        env_admin_pw = (os.environ.get("SOA_ADMIN_PASSWORD") or "").strip()
+        env_admin_user = ((os.environ.get("SOA_ADMIN_USER") or "admin").strip() or "admin") if env_admin_pw else ""
+        if clean_user == env_admin_user:
+            raise ValueError("环境变量 SOA_ADMIN_PASSWORD 引导账号不能在页面删除，请修改环境变量")
+        raise ValueError(f"账号不存在：{clean_user}")
+
+    if file_users[clean_user].get("role") == "admin":
+        all_users = load_users(path)
+        other_admins = [u for k, u in all_users.items() if k != clean_user and u.get("role") == "admin"]
+        if not other_admins:
+            raise ValueError("不能删除最后一个管理员账号")
+
+    del file_users[clean_user]
+    _write_file_users(file_users, path)
+    return {"deleted": clean_user, "remaining": len(file_users)}
 
 
 def is_auth_enabled(path: Path | None = None) -> bool:
@@ -215,15 +369,17 @@ def authenticate(username: str, password: str, path: Path | None = None) -> dict
 def check_permission(role: str, method: str, path: str) -> bool:
     """Enforce 3-role RBAC rules for API paths."""
     m = method.upper()
-    if path in PUBLIC_PATHS:
+    if is_public_request(m, path):
         return True
     if role == "admin":
         return True
     if role == "viewer":
+        if path in ADMIN_ONLY_READ_PATHS:
+            return False
         return m in ("GET", "HEAD", "OPTIONS")
     if role == "operator":
         if m in ("GET", "HEAD", "OPTIONS"):
-            return True
+            return path not in ADMIN_ONLY_READ_PATHS
         if path in ADMIN_ONLY_PATHS:
             return False
         return True

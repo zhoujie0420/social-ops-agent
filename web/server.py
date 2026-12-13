@@ -757,7 +757,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
     def _require_auth(self, method: str, path: str) -> dict[str, Any] | None:
         if FORCE_DEMO_MODE or not auth.is_auth_enabled():
             return {"username": "local", "role": "admin", "auth_enabled": False}
-        if path in auth.PUBLIC_PATHS or path.startswith("/api/publish/edge/") or (
+        if auth.is_public_request(method, path) or path.startswith("/api/publish/edge/") or (
             path.startswith("/api/publish/jobs/") and "/artifact/" in path
         ):
             return {"username": "public", "role": "viewer", "auth_enabled": True}
@@ -820,6 +820,22 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             self._handle_media(path[len("/media/"):])
+        elif path == "/api/auth/users":
+            if FORCE_DEMO_MODE:
+                self._send_json(
+                    200,
+                    {
+                        "demo_mode": True,
+                        "auth_enabled": True,
+                        "users": [
+                            {"username": "admin", "role": "admin", "display_name": "运营主管 (Demo)", "source": "env"},
+                            {"username": "ops_lily", "role": "operator", "display_name": "内容运营 Lily", "source": "file"},
+                            {"username": "client_brand_a", "role": "viewer", "display_name": "品牌方只读", "source": "file"},
+                        ],
+                    },
+                )
+            else:
+                self._send_json(200, {"auth_enabled": auth.is_auth_enabled(), "users": auth.list_users()})
         elif path == "/api/publish/overseas/status":
             if FORCE_DEMO_MODE:
                 self._send_json(
@@ -1261,6 +1277,56 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "demo_profiles": demo_profiles.list_demo_profiles(),
                 },
             )
+            return
+        if path == "/api/auth/users":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                rec = auth.upsert_user(
+                    username=str(body.get("username") or ""),
+                    role=str(body.get("role") or "operator"),
+                    display_name=str(body.get("display_name") or ""),
+                    password=str(body.get("password") or ""),
+                )
+                state_db.log_audit_event(
+                    actor=str(session_user.get("username") or "admin"),
+                    role=str(session_user.get("role") or "admin"),
+                    action="user.upsert",
+                    target=rec["username"],
+                    detail=f"role={rec['role']} display_name={rec['display_name']}",
+                )
+                self._send_json(
+                    200,
+                    {"ok": True, "user": rec, "auth_enabled": auth.is_auth_enabled(), "users": auth.list_users()},
+                )
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/auth/users/delete":
+            body = self._read_json_body()
+            if body is None:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+            try:
+                res = auth.delete_user(
+                    str(body.get("username") or ""),
+                    actor=str(session_user.get("username") or ""),
+                )
+                state_db.log_audit_event(
+                    actor=str(session_user.get("username") or "admin"),
+                    role=str(session_user.get("role") or "admin"),
+                    action="user.delete",
+                    target=res["deleted"],
+                    detail=f"remaining={res['remaining']}",
+                )
+                self._send_json(
+                    200,
+                    {"ok": True, **res, "auth_enabled": auth.is_auth_enabled(), "users": auth.list_users()},
+                )
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             return
         if path == "/api/publish/overseas/dispatch":
             body = self._read_json_body()

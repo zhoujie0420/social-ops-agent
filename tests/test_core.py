@@ -1754,6 +1754,124 @@ class TestWorkbenchRouteSecurityAndDomIntegrity(unittest.TestCase):
             httpd.server_close()
             server.FORCE_DEMO_MODE = orig_demo
 
+    def test_auth_method_aware_public_branding_and_team_user_crud(self) -> None:
+        # 1. GET /api/branding is public, POST /api/branding is NOT public and admin-only
+        self.assertTrue(auth.is_public_request("GET", "/api/branding"))
+        self.assertFalse(auth.is_public_request("POST", "/api/branding"))
+        self.assertFalse(auth.check_permission("viewer", "POST", "/api/branding"))
+        self.assertFalse(auth.check_permission("operator", "POST", "/api/branding"))
+        self.assertTrue(auth.check_permission("admin", "POST", "/api/branding"))
+        self.assertFalse(auth.check_permission("viewer", "GET", "/api/auth/users"))
+        self.assertFalse(auth.check_permission("operator", "GET", "/api/auth/users"))
+        self.assertTrue(auth.check_permission("admin", "GET", "/api/auth/users"))
+
+        # 2. User CRUD + last-admin / self-delete guards
+        with tempfile.TemporaryDirectory() as td:
+            users_yaml = Path(td) / "users.local.yaml"
+            with self.assertRaises(ValueError):
+                auth.upsert_user(username="ops_a", role="operator", password="short", path=users_yaml)
+
+            adm = auth.upsert_user(username="boss", role="admin", display_name="主理人", password="AdminPassword123!", path=users_yaml)
+            self.assertEqual(adm["role"], "admin")
+            self.assertIsNotNone(auth.authenticate("boss", "AdminPassword123!", path=users_yaml))
+
+            # Cannot demote or delete the last admin
+            with self.assertRaises(ValueError):
+                auth.upsert_user(username="boss", role="operator", path=users_yaml)
+            with self.assertRaises(ValueError):
+                auth.delete_user("boss", actor="other", path=users_yaml)
+
+            ops = auth.upsert_user(username="ops_lily", role="operator", display_name="Lily", password="OpsPassword123!", path=users_yaml)
+            self.assertEqual(ops["username"], "ops_lily")
+            # Update role without changing password preserves login
+            auth.upsert_user(username="ops_lily", role="viewer", display_name="Lily ReadOnly", password="", path=users_yaml)
+            authed = auth.authenticate("ops_lily", "OpsPassword123!", path=users_yaml)
+            self.assertIsNotNone(authed)
+            self.assertEqual(authed["role"], "viewer")
+
+            listed = auth.list_users(path=users_yaml)
+            self.assertEqual({u["username"] for u in listed}, {"boss", "ops_lily"})
+            self.assertTrue(all("password_hash" not in u for u in listed))
+
+            # Live HTTP test: unauthenticated POST /api/branding -> 401; viewer GET /api/auth/users -> 403; admin -> 200
+            orig_users_path = auth.USERS_CONFIG_PATH
+            orig_demo = server.FORCE_DEMO_MODE
+            auth.USERS_CONFIG_PATH = users_yaml
+            server.FORCE_DEMO_MODE = False
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.WorkbenchHandler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                # Unauthenticated GET /api/branding succeeds
+                with opener.open(f"http://127.0.0.1:{port}/api/branding", timeout=5) as r_get:
+                    self.assertEqual(r_get.status, 200)
+
+                # Unauthenticated POST /api/branding is rejected with 401
+                req_unauth = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/branding",
+                    data=json.dumps({"name": "Hacked"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_401:
+                    opener.open(req_unauth, timeout=5)
+                self.assertEqual(ctx_401.exception.code, 401)
+
+                # Viewer cookie rejected with 403 on GET /api/auth/users
+                viewer_tok = auth.create_session_token("ops_lily", "viewer")
+                req_v = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/auth/users",
+                    headers={"Cookie": f"{auth.SESSION_COOKIE_NAME}={viewer_tok}"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_403:
+                    opener.open(req_v, timeout=5)
+                self.assertEqual(ctx_403.exception.code, 403)
+
+                # Admin cookie succeeds on GET /api/auth/users
+                admin_tok = auth.create_session_token("boss", "admin")
+                req_a = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/auth/users",
+                    headers={"Cookie": f"{auth.SESSION_COOKIE_NAME}={admin_tok}"},
+                )
+                with opener.open(req_a, timeout=5) as r_adm:
+                    self.assertEqual(r_adm.status, 200)
+                    payload = json.loads(r_adm.read().decode("utf-8"))
+                    self.assertEqual(len(payload["users"]), 2)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                auth.USERS_CONFIG_PATH = orig_users_path
+                server.FORCE_DEMO_MODE = orig_demo
+
+    def test_workspace_backup_zip_preserves_plugins_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base_rt = Path(td) / "runtime"
+            orig_base = workspaces.BASE_RUNTIME_DIR
+            orig_reg = workspaces.REGISTRY_PATH
+            orig_state_rt = state_db.RUNTIME_DIR
+            orig_state_db = state_db.DEFAULT_DB_PATH
+            try:
+                workspaces.BASE_RUNTIME_DIR = base_rt
+                workspaces.REGISTRY_PATH = base_rt / "workspaces.json"
+                base_rt.mkdir(parents=True, exist_ok=True)
+                workspaces.create_workspace("brand-plug", "Brand Plug")
+                ws_rt, _ = workspaces.get_workspace_paths("brand-plug")
+                plugins.toggle_plugin("tiktok", True, runtime_dir=ws_rt)
+                plugins.toggle_plugin("youtube_shorts", True, runtime_dir=ws_rt)
+
+                _, zbytes = workspaces.export_workspace_zip("brand-plug")
+                restored = workspaces.import_workspace_zip(zbytes, target_slug="brand-plug-restored")
+                self.assertIn("plugins.json", restored["restored_files"])
+                restored_rt, _ = workspaces.get_workspace_paths("brand-plug-restored")
+                self.assertEqual(plugins.list_plugins(runtime_dir=restored_rt)["enabled"], ["tiktok", "youtube_shorts"])
+            finally:
+                workspaces.BASE_RUNTIME_DIR = orig_base
+                workspaces.REGISTRY_PATH = orig_reg
+                state_db.RUNTIME_DIR = orig_state_rt
+                state_db.DEFAULT_DB_PATH = orig_state_db
+
 
 class TestWorkspaceBackupScript(unittest.TestCase):
     def test_backup_exports_all_workspaces_and_prunes_expired(self) -> None:

@@ -1213,6 +1213,58 @@
             <div class="card">
               <div class="card-head">
                 <div>
+                  <h2 class="card-title">👥 团队成员与 3 角色权限管理（Team &amp; RBAC） <span id="rbac-mode-badge" class="badge badge-info">单人免密模式</span></h2>
+                  <p class="card-sub">在线创建/修改运营（operator）、甲方只读（viewer）与管理员（admin）账号；首次添加账号后自动启用登录鉴权，密码使用 PBKDF2-SHA256 本地加盐哈希保存至 gitignored <code>config/users.local.yaml</code></p>
+                </div>
+                <button id="btn-users-refresh" class="btn btn-ghost" type="button">↻ 刷新成员</button>
+              </div>
+              <div class="form-stack">
+                <div class="form-grid-4">
+                  <div class="form-field">
+                    <label>用户名 (2–32 位字母/数字)</label>
+                    <input id="usr-edit-username" class="text-input" type="text" placeholder="如 ops_lily" />
+                  </div>
+                  <div class="form-field">
+                    <label>显示名称</label>
+                    <input id="usr-edit-display" class="text-input" type="text" placeholder="如 内容运营 Lily" />
+                  </div>
+                  <div class="form-field">
+                    <label>角色权限 (RBAC)</label>
+                    <select id="usr-edit-role" class="select-input">
+                      <option value="operator">operator · 内容运营（编辑/渲染/排期/提审）</option>
+                      <option value="viewer">viewer · 客户/甲方只读（看看板与导出周报）</option>
+                      <option value="admin">admin · 管理员（全权限/密钥/审批/成员）</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label>登录密码（新账号 ≥8 位，改角色可留空）</label>
+                    <input id="usr-edit-password" class="text-input" type="password" placeholder="至少 8 位密码" />
+                  </div>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-usr-save" class="btn btn-primary" type="button">💾 创建 / 更新成员</button>
+                  <span class="text-muted">注意：首次启用登录前建议先创建一个 <code>admin</code> 账号，避免将自己锁在门外</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>用户名</th>
+                        <th>显示名</th>
+                        <th>角色</th>
+                        <th>来源</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rbac-users-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
                   <h2 class="card-title">📜 商业授权与团队审计日志（License &amp; Audit） <span id="lic-edition-badge" class="badge badge-info">Community (AGPL-3.0)</span></h2>
                   <p class="card-sub">支持离线签名商业 License Key 激活（零联网回传），并记录团队审批与发布操作审计台账</p>
                 </div>

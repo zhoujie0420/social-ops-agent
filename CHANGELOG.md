@@ -2,6 +2,11 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.27.0] - 2026-12-13
+- **Auth & RBAC Security Hardening (`core/auth.py`, `web/server.py`)**: Replaced blanket `PUBLIC_PATHS` matching with method-aware `is_public_request(method, path)` (`PUBLIC_GET_PATHS` vs `PUBLIC_POST_PATHS`) so `GET /api/branding` stays public for the login screen while `POST /api/branding` strictly requires an authenticated `admin` session (fixing an unauthenticated branding overwrite gap); also restricted `GET /api/auth/users` to `admin` via `ADMIN_ONLY_READ_PATHS`.
+- **In-App Team Member & 3-Role RBAC Management (`core/auth.py`, `/api/auth/users*`, Settings UI)**: Added `list_users`, `upsert_user`, and `delete_user` (writing PBKDF2-SHA256 salted hashes to `config/users.local.yaml` with `0o600` permissions, preventing self-deletion or demoting/deleting the last `admin`, and logging `user.upsert` / `user.delete` audit events), plus a live **👥 团队成员与 3 角色权限管理** panel in Settings so commercial teams no longer need to hand-edit YAML.
+- **Workspace Backup ZIP Completeness (`core/workspaces.py`)**: Added `plugins.json` to `export_workspace_zip()` and `_RESTORE_ALLOWED_RE` so enabled overseas platform plugins survive backup/restore round-trips.
+
 ## [1.26.0] - 2026-12-13
 - **Critical Route Security & DOM Integrity Fixes**:
   - Removed 9 accidentally leaked `POST`-only write route handlers from `WorkbenchHandler.do_GET()` in `web/server.py` (which previously sat before `_require_auth("GET", path)` and `FORCE_DEMO_MODE` checks), restoring strict RBAC and Demo-mode read-only enforcement.

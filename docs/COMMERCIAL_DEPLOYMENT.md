@@ -16,9 +16,11 @@ export SOA_SESSION_SECRET="$(openssl rand -hex 32)"
 python3 core/agent_cli.py serve --host 127.0.0.1 --port 8787
 ```
 
-### Multi-User Team Config (`config/users.local.yaml`, gitignored)
+### Multi-User Team Config (Web UI or `config/users.local.yaml`, gitignored)
 
-Generate PBKDF2-SHA256 password hashes with Python stdlib:
+Admins can add/update/delete `admin`, `operator`, and `viewer` accounts directly in **配置与风控 → 👥 团队成员与 3 角色权限管理 (Team & RBAC)** (`GET/POST /api/auth/users`, `POST /api/auth/users/delete`). Passwords are salted & hashed with PBKDF2-SHA256 (`200,000` rounds) and persisted with `0600` permissions to `config/users.local.yaml`, with automatic last-admin and self-delete lockout protection.
+
+You can also pre-provision `config/users.local.yaml` manually:
 
 ```bash
 python3 -c 'from core import auth; print(auth.hash_password("your-password"))'

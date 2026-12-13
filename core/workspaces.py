@@ -210,6 +210,7 @@ def export_workspace_zip(slug: str | None = None) -> tuple[str, bytes]:
             (ws_runtime / "state.db", "state.db"),
             (ws_runtime / "workspace_templates.json", "workspace_templates.json"),
             (ws_runtime / "brand_kit.json", "brand_kit.json"),
+            (ws_runtime / "plugins.json", "plugins.json"),
             (ws_runtime / "x" / "current_draft.json", "x/current_draft.json"),
             (ws_runtime / "x" / "daily_drafts.md", "x/daily_drafts.md"),
             (ws_runtime / "xiaohongshu" / "current_draft.json", "xiaohongshu/current_draft.json"),
@@ -256,6 +257,7 @@ _RESTORE_ALLOWED_RE = re.compile(
     r"|tasks/[A-Za-z0-9_-]+\.json"
     r"|douyin/drafts/[A-Za-z0-9_-]+/episode\.json"
     r"|brand_kit\.json"
+    r"|plugins\.json"
     r")$"
 )
 

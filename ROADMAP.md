@@ -37,10 +37,12 @@ This backlog guides ongoing scheduled maintenance and iterative product hardenin
 - [x] **v1.24**: Overseas Official OAuth 2.0 Publishing Adapters (`core/overseas_publishers.py`, `/api/publish/overseas/*`) for TikTok Content Posting API, Instagram Graph API (Reels/Image), and YouTube Data API v3 Shorts, with compliance checks, `dry_run` preview, and audit logging.
 - [x] **v1.25**: Production Docker Compose overlay (`docker-compose.prod.yml`, `.env.example`), hardened Nginx gateway security headers, and automated multi-workspace backup CLI (`scripts/backup_workspaces.py`) with retention pruning.
 - [x] **v1.26**: Fixed leaked `POST` routes in `do_GET` and duplicate `#publish-queue-card` / `#media-assets-card` DOM IDs; wired Studio Async Render Pool (`x_card` / `xhs_cards` / `douyin_video` + `runtime/` storage diagnostics) and Settings Overseas OAuth 2.0 Dispatch Console; added Instagram Reels container status polling and YouTube Shorts workspace MP4 resumable binary upload.
+- [x] **v1.27**: Hardened method-aware public auth routing (`POST /api/branding` admin-only, `GET /api/auth/users` admin-only), added full Team Member & 3-Role RBAC Management API/UI (`config/users.local.yaml` PBKDF2 CRUD with last-admin/self-delete guards & audit logging), and included `plugins.json` in workspace backup ZIP export/restore.
 
 ## Upcoming Maintenance Backlog
-- [ ] **v1.27 — Optional PostgreSQL Storage Backend**: Pluggable database adapter for multi-instance / high-concurrency SaaS deployments while keeping zero-config SQLite as default.
 - [ ] **v1.28 — Workbench Modularization**: Split monolithic `web/server.py` and `web/static/app.js` into focused route/feature modules for long-term maintainability.
+- [ ] **v1.29 — Optional PostgreSQL Storage Backend**: Pluggable database adapter for multi-instance / high-concurrency SaaS deployments while keeping zero-config SQLite as default.
+- [ ] **v1.30 — Server Browser & Overseas Video End-to-End Integration**: Connect Media Asset Library / Douyin rendered MP4s directly to Overseas OAuth publishing & Studio cards, plus Docker Compose end-to-end verification.
 
 ### Release ordering
 1. Draft recovery comes first because it protects content when the browser closes or reloads unexpectedly.
