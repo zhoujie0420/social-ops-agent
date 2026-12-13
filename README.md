@@ -27,6 +27,8 @@
 - **双模式创作路由（`$0` 零额外成本 vs BYOK API）**：支持直接生成含上下文的 **订阅制 Agent 任务单** 喂给 Antigravity / Claude Code / OpenClaw，也支持配置 DeepSeek / 通义千问 / Gemini / OpenAI 兼容 Key 一键直出并自动合规修复。
 - **开箱即用零污染渲染**：Remotion 视频与卡片渲染统一通过临时 `--props` 与 `calculateMetadata` 动态注入数据，**绝不污染 Git 追踪的模板源码**；支持 **科技暗黑风 (`dark`)** 与 **报刊编辑风 (`editorial`)** 一键切换。
 - **开箱体检 & `--demo` 客户演示模式**：在 Web UI 内直接完成本地配置检查、账号标识绑定与飞书/企微/Telegram/钉钉 Webhook 脱敏配置；启动时加 `--demo` 即进入纯只读商业演示态，不触碰任何本地隐私文件。
+- **服务器发布闭环与本地边缘节点 (`v1.13` / `v1.17` / `v1.18`)**：统一 `publish_jobs` 发布队列支持 **X 官方 API v2 直发**（纯标准库 OAuth 1.0a + 媒体上传 + 强制合规门控）、**服务器浏览器交接**（只读素材挂载至 `/home/seluser/handoff` + noVNC 人工确认）以及 **独立家宽边缘发布节点**（[scripts/edge_worker.py](scripts/edge_worker.py)），配合后台排期调度器（`agent_cli.py tick` / `SOA_SCHEDULER_ENABLED=true`）与逾期预警。
+- **商业化交付底座 (`v1.14` – `v1.21`)**：内置零依赖 **登录鉴权与 3 角色 RBAC**（管理员 / 运营 / 只读客户）、工坊审稿审批流、**白标品牌定制**（含导出周报抬头/页脚）、工作区级 **Brand Kit**（自动注入创作台提示词）、只读多工作区健康度总览、排期 **周视图/议程视图 + 确认式批量顺延**、工作区素材库、海外平台插件包（TikTok / Instagram / YouTube Shorts）、离线签名 **License Key 校验**、团队操作审计台账 CSV 导出，以及 **X / 小红书 / 抖音 CSV 战报一键回流**。
 
 ---
 
@@ -66,20 +68,32 @@ social-ops-agent/
 │   ├── accounts.example.yaml          # Public template (copy -> accounts.local.yaml)
 │   └── accounts.local.yaml            # Gitignored private account IDs & handles
 ├── core/
-│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | route | serve | mcp | maintain | check-secrets
+│   ├── agent_cli.py                   # Unified CLI: status | doctor | ingest | attribution | route | tick | serve | mcp | maintain | check-secrets
+│   ├── publisher.py                   # Unified server publishing pipeline (X API v2, browser_handoff, edge_worker)
+│   ├── scheduler.py                   # Background / cron schedule runner & overdue calendar alert dispatcher
+│   ├── auth.py & branding.py          # Zero-dependency PBKDF2 Auth, 3-role RBAC & White-Label branding
+│   ├── licensing.py                   # Offline HMAC-SHA256 commercial License Key issuance & verification
+│   ├── assets.py & plugins.py         # Per-workspace Media Asset Library & Overseas Platform Plugin Catalog
+│   ├── metrics_import.py              # Multi-platform CSV analytics backfill importer (X / XHS / Douyin)
 │   ├── mcp_server.py                  # Safe offline stdio MCP server (no headless platform posting)
 │   ├── renderer.py                    # Headless Chrome HTML->PNG studio renderer (1200x675 X & 900x1200 XHS)
 │   ├── router.py                      # Dual-engine 1-topic -> 3-platform router (Subscription Brief $0 + BYOK API)
-│   ├── state_db.py                    # Offline SQLite attribution, calendar & report export (runtime/state.db)
-│   ├── workspaces.py                  # Multi-brand isolation & sanitized ZIP workspace backup
+│   ├── state_db.py                    # Offline SQLite attribution, calendar, approvals, publish_jobs & audit_logs
+│   ├── workspaces.py                  # Multi-brand isolation, Brand Kit, portfolio health & sanitized ZIP backup
 │   ├── guardrails.py                  # Compliance, jargon ban & deduplication validator
 │   ├── notifier.py                    # Feishu / WeWork / Telegram / DingTalk push (TrendRadar-style)
 │   ├── schemas/                       # JSON Schema contracts (analytics, drafts, policy)
 │   └── README.md                      # Unified 7-stage Agent lifecycle spec
 ├── docs/
 │   ├── ARCHITECTURE.md                # Open-source reference mapping & design spec
+│   ├── SERVER_PUBLISHING.md           # X API v2, Browser Handoff, Edge Worker & Scheduler guide
+│   ├── COMMERCIAL_DEPLOYMENT.md       # Auth, 3-role RBAC, White-Label, Offline License & Audit Logs guide
+│   ├── CLIENT_DEMO_PLAYBOOK.md        # B2B client demo script & licensing tiers
+│   ├── REMOTE_BROWSER.md              # Optional headed Chromium + noVNC server browser prototype
 │   ├── MCP.md                         # Safe stdio MCP setup for Claude Desktop / Cursor / Antigravity
 │   └── screenshots/                   # Sanitized Demo-Mode workbench screenshots
+├── scripts/
+│   └── edge_worker.py                 # Standalone zero-dependency residential-IP Edge Publisher Worker CLI
 ├── platforms/
 │   ├── x/                             # Read-only radar playbook, policy.json, 1200x675 card template, sidecar example
 │   ├── xiaohongshu/                   # Lifestyle 5-format playbook, policy.json, 900x1200 card template, sidecar example
@@ -157,6 +171,7 @@ python3 core/agent_cli.py status
 - [x] **Phase 4 (Product & Delivery Workbench)**: Added symmetric 5-step Studio rendering (`core/renderer.py` + Remotion `--props` + Douyin `editorial` theme), `一鱼三吃` one-click auto-render dispatch, Content Calendar & Markdown/CSV report export, `--demo` client showcase mode, Setup/Notify Web UI, `start.sh` / Docker packaging, and CI-verified `unittest` coverage.
 - [x] **Phase 5 (Open-Core Commercialization & Agency Multi-Brand)**: Dual-licensed under `AGPL-3.0` + `COMMERCIAL_LICENSE.md`, added isolated Multi-Brand Workspace switcher, and expanded X/XHS/Douyin to 13 selectable visual skins.
 - [x] **Phase 6 (Safe Offline MCP & Continuous Maintenance)**: Added `core/mcp_server.py` ([docs/MCP.md](docs/MCP.md)), sanitized workspace backup ZIP/delete, Douyin beat add/delete + speech duration gauge, `agent_cli.py maintain`, [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [ROADMAP.md](ROADMAP.md).
+- [x] **Phase 7 (Server Publishing & Commercial Readiness · v1.11 – v1.22)**: Added optional server browser prototype ([docs/REMOTE_BROWSER.md](docs/REMOTE_BROWSER.md)), local draft autosave & recovery, unified server publishing pipeline (`x_api_v2` / `browser_handoff` / `edge_worker` + [scripts/edge_worker.py](scripts/edge_worker.py)), background schedule runner (`agent_cli.py tick`), commercial Auth & 3-role RBAC, Studio approval workflow, White-Label branding ([docs/COMMERCIAL_DEPLOYMENT.md](docs/COMMERCIAL_DEPLOYMENT.md)), per-workspace Brand Kit & portfolio health overview, Calendar Week/Agenda views & confirmed batch shifts, Media Asset Library, Overseas Platform Plugins, offline License Key verification, team audit log CSV export, and multi-platform CSV analytics backfill.
 
 ## License
 

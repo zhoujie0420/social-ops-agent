@@ -2,6 +2,9 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.22.0] - 2026-12-13
+- **Commercial Packaging & Documentation Sync**: Updated [README.md](README.md) with the complete v1.11–v1.21 commercial & server-publishing capabilities, updated repository map (`publisher.py`, `scheduler.py`, `auth.py`, `branding.py`, `licensing.py`, `assets.py`, `plugins.py`, `metrics_import.py`, `scripts/edge_worker.py`), and cross-linked [docs/SERVER_PUBLISHING.md](docs/SERVER_PUBLISHING.md) and [docs/COMMERCIAL_DEPLOYMENT.md](docs/COMMERCIAL_DEPLOYMENT.md).
+
 ## [1.21.0] - 2026-12-13
 - **Automated Metrics Backfill Importers (`core/metrics_import.py`, `POST /api/metrics/import`)**: Added a zero-dependency CSV analytics backfill engine supporting X Analytics (English), Xiaohongshu Creator Center (Chinese/UTF-8 BOM), and Douyin Creator Center CSV exports, with automatic platform/column detection, formatted number parsing (`1.5万` / `2.5k` / `1,234`), `dry_run` previewing, smart title/ID upsert into `state_db` without duplicating scheduled posts, audit logging, and an inline **📥 导入 CSV 战报** drawer in the Calendar view.
 
