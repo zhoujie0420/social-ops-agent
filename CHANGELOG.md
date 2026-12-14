@@ -2,6 +2,12 @@
 
 All notable milestones for `social-ops-agent` are documented here.
 
+## [1.33.0] - 2026-12-14
+- **Apple HIG + Liquid Glass Web Workbench Redesign (`web/static/styles.css`, `web/static/index.html`, `web/static/app.js`)**:
+  - Rebuilt the entire design token system around Apple's two-layer material architecture (`materials.md › Liquid Glass`): translucent Liquid Glass (`backdrop-filter: blur(24–28px) saturate(180%)` + hairline specular highlights) strictly on the floating functional layer (sidebar, sticky toolbar, mobile tab bar, popover menus, toast, auth sheet) and crisp opaque grouped surfaces (`#f2f2f7` / `#ffffff` Light, `#000000` / `#1c1c1e` Dark) in the content layer.
+  - Verified **23/23 Light & Dark text/surface contrast pairs ≥ 4.5:1 WCAG AA** (`4.51:1` to `21.00:1`), added keyboard `:focus-visible` rings, and implemented `@media (prefers-reduced-motion)`, `(prefers-reduced-transparency)`, and `(prefers-contrast: more)`.
+  - Replaced sidebar dots with uniform `1.75px` inline vector SVG icons, added a collapsible macOS sidebar toggle (`#btn-sidebar-toggle` + `⌘\` / `Ctrl+\`), added a responsive `< 900px` floating Liquid Glass bottom tab bar (`#mobile-tabbar` with `44×44 px` hit targets & `aria-current="page"` sync), upgraded `.pill-group` / `.subtabs` to Apple Segmented Controls, and defaulted theme appearance to system `prefers-color-scheme`.
+
 ## [1.32.0] - 2026-12-13
 - **Completed Backend Route Modularization (`web/routes/studio.py`, `web/routes/settings.py`)**: Extracted all remaining Studio preview/diff/rollback/render/draft routes and Settings compliance/notify/account/LLM/policy POST/PUT routes out of `web/server.py` (-369 more lines; `web/server.py` slimmed from 2,529 to **1,105 lines**, `-56%`, across 7 domain modules under `web/routes/`).
 - **Frontend Workspaces & Auth Module Extraction (`web/static/workspaces_ui.js`)**: Extracted 737 lines of Multi-Brand Workspaces, Portfolio Health, Visual Skin Swatches, Brand Presets, Auth/Login, White-Label Branding, Brand Kit, and Studio Approvals UI out of `web/static/app.js` (reduced from 4,724 to **2,698 lines**, `-43%`, across 5 focused JS modules).

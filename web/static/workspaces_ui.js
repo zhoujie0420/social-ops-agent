@@ -28,7 +28,7 @@ function renderWorkspaceSummary() {
   const demoNote = state.workspaceSummary?.demo_sample
     ? '<div class="text-muted" style="margin-bottom:8px;">演示样例计数仅对应当前演示品牌，其余工作区为示例空数据。</div>'
     : "";
-  box.innerHTML = `${demoNote}<table><thead><tr><th>品牌工作区</th><th>内容 / 草稿</th><th>排期（即将 / 逾期）</th><th>待审 / 待发</th><th>最近活跃</th><th>健康度与快捷处理</th></tr></thead><tbody>${rows
+  box.innerHTML = `${demoNote}<table class="data-table"><thead><tr><th>品牌工作区</th><th>内容 / 草稿</th><th>排期（即将 / 逾期）</th><th>待审 / 待发</th><th>最近活跃</th><th>健康度与快捷处理</th></tr></thead><tbody>${rows
     .map((w) => {
       const isCur = w.slug === activeSlug;
       const overdue = Number(w.overdue_count || 0);

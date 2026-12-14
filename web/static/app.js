@@ -118,16 +118,41 @@ function showPushOutcomeToast(res) {
   showToast(res?.results?.some((r) => r.ok) ? "✅ 已推送到飞书/Lark" : "⚠️ 未配置通道或推送失败");
 }
 
-// Theme
+// Theme (follows OS appearance by default; supports manual preview toggle)
 function initTheme() {
-  const saved = localStorage.getItem("soa_theme") || "dark";
-  document.documentElement.setAttribute("data-theme", saved);
+  const saved = localStorage.getItem("soa_theme");
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const resolved = saved === "light" || saved === "dark" ? saved : prefersDark ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", resolved);
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (evt) => {
+      if (!localStorage.getItem("soa_theme")) {
+        document.documentElement.setAttribute("data-theme", evt.matches ? "dark" : "light");
+      }
+    });
+  }
 }
 document.getElementById("btn-theme").addEventListener("click", () => {
-  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  const cur = document.documentElement.getAttribute("data-theme") || "light";
   const next = cur === "dark" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", next);
   localStorage.setItem("soa_theme", next);
+});
+
+// Collapsible macOS Sidebar (sidebars.md › Best practices)
+function toggleSidebar() {
+  const shell = document.querySelector(".app-shell");
+  const btn = document.getElementById("btn-sidebar-toggle");
+  if (!shell) return;
+  const collapsed = shell.classList.toggle("sidebar-collapsed");
+  if (btn) btn.setAttribute("aria-expanded", String(!collapsed));
+}
+document.getElementById("btn-sidebar-toggle")?.addEventListener("click", toggleSidebar);
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+    e.preventDefault();
+    toggleSidebar();
+  }
 });
 
 function renderBrowserStatus() {
@@ -207,13 +232,27 @@ function switchView(view) {
     el.classList.toggle("hidden", el.id !== `view-${view}`);
   });
   document.querySelectorAll("#sidebar-nav .nav-item").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === view);
+    const active = btn.dataset.view === view;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+  document.querySelectorAll("#mobile-tabbar .mobile-tab").forEach((btn) => {
+    const active = btn.dataset.view === view;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
   });
   return true;
 }
 
 document.getElementById("sidebar-nav").addEventListener("click", (e) => {
   const btn = e.target.closest(".nav-item");
+  if (btn) switchView(btn.dataset.view);
+});
+
+document.getElementById("mobile-tabbar")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".mobile-tab");
   if (btn) switchView(btn.dataset.view);
 });
 
